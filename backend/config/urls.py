@@ -6,7 +6,7 @@ from drf_spectacular.views import (
     SpectacularRedocView,
     SpectacularSwaggerView,
 )
-from lead_tasks.lead_sentiment import lead_sentiment_view
+
 
 def home_view(request):
     return JsonResponse({
@@ -32,9 +32,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/status/', sample_api, name='api_status'),
     
-    # Lead Note Sentiment Checker
-    # Matches both /api/sentiment/ and /api/sentiment
-    re_path(r'^api/sentiment/?$', lead_sentiment_view, name='lead_sentiment'),
+    
 
     # OpenAPI 3 Schema & Swagger UI
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
