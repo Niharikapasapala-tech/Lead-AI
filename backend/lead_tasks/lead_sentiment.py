@@ -1,7 +1,6 @@
 """
-This module provides intelligent sentiment analysis, buying intent detection,
-objection classification, urgency estimation, and actionable sales recommendations
-for lead interaction notes.
+# lead_tasks/lead_sentiment.py
+# Task: Lead note sentiment checker | Author: Aravind
 """
 
 import re
@@ -584,8 +583,6 @@ def lead_sentiment_view(request: HttpRequest) -> HttpResponse:
         # Otherwise return API documentation and schema
         return Response({
             "service": "Lead Note Sentiment Checker API",
-            "task": "Task 11",
-            "developer": "Aravind",
             "endpoint": "/api/sentiment/",
             "swagger_docs": "/api/docs/",
             "supported_methods": ["GET", "POST"],
