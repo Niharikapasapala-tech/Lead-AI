@@ -1,0 +1,27 @@
+
+.lead-stats-container {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+}
+
+.lead-stat-card {
+  flex: 1;
+  background-color: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.lead-stat-label {
+  color: #808080;
+  font-size: 14px;
+  margin: 0 0 8px 0;
+}
+
+.lead-stat-card h2 {
+  font-size: 28px;
+  font-weight: bold;
+  margin: 0;
+  color: #222222;
+}
