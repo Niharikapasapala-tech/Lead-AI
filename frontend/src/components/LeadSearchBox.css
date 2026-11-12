@@ -1,0 +1,18 @@
+
+.lead-search-box {
+  width: 100%;
+}
+
+.lead-search-box input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid grey;
+  border-radius: 8px;
+  box-sizing: border-box;
+  font-size: 14px;
+}
+
+.lead-search-box p {
+  margin-top: 10px;
+  color: #555;
+}
