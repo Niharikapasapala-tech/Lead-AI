@@ -1,0 +1,46 @@
+
+.empty-leads-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 40px;
+  color: #64748b;
+}
+
+.empty-leads-icon {
+  font-size: 64px;
+  margin-bottom: 24px;
+  line-height: 1;
+}
+
+.empty-leads-container h2 {
+  color: #1e293b;
+  font-size: 26px;
+  font-weight: 700;
+  margin: 0 0 12px;
+}
+
+.empty-leads-container p {
+  color: #64748b;
+  font-size: 16px;
+  margin: 0 0 24px;
+  line-height: 1.6;
+}
+
+.empty-leads-container button {
+  background-color: #2563eb;
+  color: white;
+  padding: 12px 26px;
+  border: none;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.empty-leads-container button:hover {
+  background-color: #1d4ed8;
+}
