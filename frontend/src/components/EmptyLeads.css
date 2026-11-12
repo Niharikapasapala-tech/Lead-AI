@@ -6,7 +6,10 @@
   justify-content: center;
   text-align: center;
   padding: 40px;
+  min-height: 100vh;
+  box-sizing: border-box;
   color: #64748b;
+  font-family: system-ui, sans-serif;
 }
 
 .empty-leads-icon {
