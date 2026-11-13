@@ -1,0 +1,43 @@
+
+.follow-up-reminder {
+  background-color: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-left: 4px solid #f97316;
+  border-radius: 8px;
+  padding: 12px;
+  max-width: 350px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.follow-up-reminder-content h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #1f2937;
+}
+
+.follow-up-reminder-content p {
+  margin: 0;
+  font-size: 14px;
+  color: #6b7280;
+}
+
+.follow-up-reminder-completed {
+  text-decoration: line-through;
+  color: #9ca3af;
+}
+
+.follow-up-reminder-completed h3,
+.follow-up-reminder-completed p {
+  color: #9ca3af;
+}
+
+.follow-up-reminder-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  cursor: pointer;
+  color: #374151;
+}
