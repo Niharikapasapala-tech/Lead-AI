@@ -25,7 +25,7 @@ SECRET_KEY = 'django-insecure-(7wlqyw&d@)p&63^a#6mg8ngoizwa_=%5y)b&m+k5$nw8-!@2b
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ['*']
 
 
 # Application definition
@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'rest_framework',
     'corsheaders',
+    'drf_spectacular',
 ]
 
 MIDDLEWARE = [
@@ -126,3 +127,24 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Allow the React dev server to call the API
 CORS_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://localhost:5174']
+
+# Django REST Framework Settings
+REST_FRAMEWORK = {
+    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+    ],
+}
+
+# Swagger / OpenAPI Settings via drf-spectacular
+SPECTACULAR_SETTINGS = {
+    'TITLE': 'LeadPilot CRM API',
+    'DESCRIPTION': 'LeadPilot CRM Backend API, featuring the Lead Note Sentiment Checker (Task 11) and Lead Management endpoints.',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'SWAGGER_UI_SETTINGS': {
+        'deepLinking': True,
+        'persistAuthorization': True,
+        'displayOperationId': False,
+    },
+}
