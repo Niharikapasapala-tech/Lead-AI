@@ -34,6 +34,8 @@ def extract_keywords(message):
     return keywords
 
 
+# For Console Testing the function
+'''
 if __name__ == "__main__":
 
     messages = [
@@ -45,3 +47,4 @@ if __name__ == "__main__":
     for message in messages:
         keywords = extract_keywords(message)
         print(f"{message} -> {', '.join(keywords)}")
+'''
