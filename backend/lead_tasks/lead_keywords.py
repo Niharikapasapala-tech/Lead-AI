@@ -35,8 +35,9 @@ def extract_keywords(message):
 
 
 # For Console Testing the function
+
 '''
-if __name__ == "__main__":
+if __name__ == "__main__": 
 
     messages = [
         "I need a CRM for my sales team.",
