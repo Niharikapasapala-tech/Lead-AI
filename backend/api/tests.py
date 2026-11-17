@@ -1,20 +1,30 @@
+
+import time
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+
 from django.core.cache import cache
 from django.test import TestCase
 from rest_framework.test import APIClient
+
+from clerk_backend_api.security.types import AuthErrorReason
 
 from .endpoints import ENDPOINTS
 
 
 class EndpointTests(TestCase):
+
     def setUp(self):
-        cache.clear()  # reset throttle counters between tests
+        cache.clear()
         self.client = APIClient()
 
     def post(self, path, body):
         return self.client.post(f"/api/v1/{path}/", body, format="json")
 
     def test_every_example_returns_200(self):
-        # Each endpoint's Swagger example must actually work.
         for spec in ENDPOINTS:
             with self.subTest(endpoint=spec.path):
                 res = self.post(spec.path, spec.example)
@@ -23,7 +33,10 @@ class EndpointTests(TestCase):
     def test_health(self):
         res = self.client.get("/api/v1/health/")
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json(), {"status": "ok", "endpoints": len(ENDPOINTS)})
+        self.assertEqual(
+            res.json(),
+            {"status": "ok", "endpoints": len(ENDPOINTS)},
+        )
 
     def test_known_results(self):
         cases = [
@@ -41,6 +54,7 @@ class EndpointTests(TestCase):
             ("reports/conversion-rate", {"converted": 0, "total": 0}, {"rate": 0.0}),
             ("leads/assign", {"leads": ["A", "B", "C"], "reps": ["X", "Y"]}, {"assignments": {"X": ["A", "C"], "Y": ["B"]}}),
         ]
+
         for path, body, expected in cases:
             with self.subTest(endpoint=path):
                 res = self.post(path, body)
@@ -61,6 +75,7 @@ class EndpointTests(TestCase):
             ("ai/intent", {}),
             ("ai/intent", {"message": "x" * 5000}),
         ]
+
         for path, body in cases:
             with self.subTest(endpoint=path, body=str(body)[:60]):
                 res = self.post(path, body)
@@ -71,8 +86,220 @@ class EndpointTests(TestCase):
         self.assertEqual(res.status_code, 405)
 
     def test_schema_lists_every_endpoint(self):
-        res = self.client.get("/api/schema/", HTTP_ACCEPT="application/json")
+        res = self.client.get(
+            "/api/schema/",
+            HTTP_ACCEPT="application/json",
+        )
         self.assertEqual(res.status_code, 200)
+
         paths = res.json()["paths"]
+
         for spec in ENDPOINTS:
             self.assertIn(f"/api/v1/{spec.path}/", paths)
+
+
+class ClerkAuthenticationTests(TestCase):
+    """
+    Clerk authentication tests.
+
+    RSA keys and JWTs are generated locally.
+    authenticate_request is mocked so tests never call Clerk.
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.private_key = rsa.generate_private_key(
+            public_exponent=65537,
+            key_size=2048,
+        )
+        cls.public_key = cls.private_key.public_key()
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+
+        self.issuer = (
+            "https://primary-lobster-1830.clerk.accounts.dev"
+        )
+        self.user_id = "user_test_123"
+        self.authorized_party = "http://localhost:5173"
+
+    def generate_token(
+        self,
+        issuer=None,
+        azp=None,
+        expiry=None,
+        private_key=None,
+    ):
+        now = int(time.time())
+
+        payload = {
+            "sub": self.user_id,
+            "iss": issuer or self.issuer,
+            "iat": now,
+            "exp": expiry if expiry is not None else now + 300,
+            "azp": azp or self.authorized_party,
+        }
+
+        return jwt.encode(
+            payload,
+            private_key or self.private_key,
+            algorithm="RS256",
+        )
+
+    def signed_in_state(self, token):
+        payload = jwt.decode(
+            token,
+            self.public_key,
+            algorithms=["RS256"],
+            options={
+                "verify_exp": False,
+                "verify_iss": False,
+            },
+        )
+
+        return SimpleNamespace(
+            is_signed_in=True,
+            reason=None,
+            payload=payload,
+        )
+
+    def signed_out_state(self, reason):
+        return SimpleNamespace(
+            is_signed_in=False,
+            reason=reason,
+            payload={},
+        )
+
+    @patch("backend.authentication.authenticate_request")
+    def test_valid_token(self, mock_authenticate):
+        token = self.generate_token()
+
+        mock_authenticate.return_value = self.signed_in_state(token)
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {token}"
+        )
+
+        response = self.client.get("/api/v1/auth/me/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["success"])
+        self.assertEqual(
+            response.data["data"]["clerk_user_id"],
+            self.user_id,
+        )
+
+        mock_authenticate.assert_called_once()
+
+    @patch("backend.authentication.authenticate_request")
+    def test_expired_token(self, mock_authenticate):
+        token = self.generate_token(
+            expiry=int(time.time()) - 60
+        )
+
+        mock_authenticate.return_value = self.signed_out_state(
+            AuthErrorReason.TOKEN_EXPIRED
+        )
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {token}"
+        )
+
+        response = self.client.get("/api/v1/auth/me/")
+
+        self.assertEqual(response.status_code, 401)
+
+    @patch("backend.authentication.authenticate_request")
+    def test_wrong_issuer(self, mock_authenticate):
+        token = self.generate_token(
+            issuer="https://wrong-issuer.example.com"
+        )
+
+        mock_authenticate.return_value = self.signed_out_state(
+            AuthErrorReason.TOKEN_INVALID
+        )
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {token}"
+        )
+
+        response = self.client.get("/api/v1/auth/me/")
+
+        self.assertEqual(response.status_code, 401)
+
+    @patch("backend.authentication.authenticate_request")
+    def test_wrong_authorized_party(self, mock_authenticate):
+        token = self.generate_token(
+            azp="https://wrong-frontend.example.com"
+        )
+
+        mock_authenticate.return_value = self.signed_out_state(
+            AuthErrorReason.TOKEN_INVALID
+        )
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {token}"
+        )
+
+        response = self.client.get("/api/v1/auth/me/")
+
+        self.assertEqual(response.status_code, 401)
+
+    @patch("backend.authentication.authenticate_request")
+    def test_bad_signature(self, mock_authenticate):
+        another_private_key = rsa.generate_private_key(
+            public_exponent=65537,
+            key_size=2048,
+        )
+
+        token = self.generate_token(
+            private_key=another_private_key
+        )
+
+        mock_authenticate.return_value = self.signed_out_state(
+            AuthErrorReason.TOKEN_INVALID
+        )
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {token}"
+        )
+
+        response = self.client.get("/api/v1/auth/me/")
+
+        self.assertEqual(response.status_code, 401)
+
+    @patch("backend.authentication.authenticate_request")
+    def test_no_authorization_header(self, mock_authenticate):
+        mock_authenticate.return_value = self.signed_out_state(
+            AuthErrorReason.SESSION_TOKEN_MISSING
+        )
+
+        response = self.client.get("/api/v1/auth/me/")
+
+        self.assertEqual(response.status_code, 401)
+
+    @patch("backend.authentication.authenticate_request")
+    def test_public_health_endpoint_still_open(self, mock_authenticate):
+        response = self.client.get("/api/v1/health/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "ok")
+
+        mock_authenticate.assert_not_called()
+
+    @patch("backend.authentication.authenticate_request")
+    def test_public_task_endpoint_still_open(self, mock_authenticate):
+        if not ENDPOINTS:
+            self.skipTest("No task endpoints are registered.")
+
+        endpoint = ENDPOINTS[0]
+
+        response = self.client.post(
+            f"/api/v1/{endpoint.path}/",
+            endpoint.example,
+            format="json",
+        )
+
+        self.assertNotIn(response.status_code, [401, 403])
+        mock_authenticate.assert_not_called()

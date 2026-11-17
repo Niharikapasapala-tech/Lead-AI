@@ -161,7 +161,7 @@ REST_FRAMEWORK = {
     },
 
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "authentication.ClerkAuthentication",
+        "api.clerk_auth.ClerkAuthentication",
     ],
 
     "DEFAULT_PERMISSION_CLASSES": [

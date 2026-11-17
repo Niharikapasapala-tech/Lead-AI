@@ -13,6 +13,7 @@ from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed
 
 
+
 @dataclass
 class ClerkUser:
     id: str
@@ -22,8 +23,13 @@ class ClerkUser:
     is_anonymous: bool = False
     is_active: bool = True
 
+    @property
+    def pk(self):
+        return self.id
+
     def __str__(self):
         return self.id
+
 
 
 class ClerkAuthentication(BaseAuthentication):
