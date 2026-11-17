@@ -2,10 +2,11 @@ import logging
 
 from drf_spectacular.utils import OpenApiExample, extend_schema
 from rest_framework import serializers, status
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
+
 
 from .endpoints import Endpoint
 
@@ -102,3 +103,19 @@ class HealthView(APIView):
         from .endpoints import ENDPOINTS
 
         return Response({"status": "ok", "endpoints": len(ENDPOINTS)})
+
+
+class CurrentUserView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+
+        return Response({
+            "success": True,
+            "message": "Authenticated successfully",
+
+            "data": {
+                "clerk_user_id": request.user.id,
+            }
+        })
