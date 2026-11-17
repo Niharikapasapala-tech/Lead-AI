@@ -1,0 +1,45 @@
+
+.ai-insight-card {
+  background-color: white;
+  border: 1px solid #ddd;
+  border-top: 4px solid #8050c8;
+  border-radius: 10px;
+  padding: 14px;
+  margin: 15px 0;
+  box-sizing: border-box;
+}
+
+.ai-insight-card h3 {
+  font-size: 18px;
+  font-weight: bold;
+  margin: 0 0 10px;
+  color: #222;
+}
+
+.ai-insight-text {
+  font-size: 14px;
+  color: #555;
+  line-height: 1.5;
+  margin-bottom: 15px;
+}
+
+.ai-confidence {
+  font-size: 14px;
+  font-weight: 500;
+  margin-top: 10px;
+}
+
+.high {
+  color: green;
+  font-weight: bold;
+}
+
+.medium {
+  color: orange;
+  font-weight: bold;
+}
+
+.low {
+  color: grey;
+  font-weight: bold;
+}
