@@ -64,7 +64,7 @@ function AppLayout() {
         <header className="shell-topbar">
           <Breadcrumbs items={crumbsFor(pathname)} />
           <div className="shell-user">
-            <UserAvatar name={user?.name ?? 'Demo User'} size={32} />
+            <UserAvatar name={user?.name ?? 'Account'} size={32} />
             <span className="shell-user-name">{user?.name}</span>
             <button type="button" className="btn btn-ghost shell-logout" onClick={handleLogout}>
               Log out

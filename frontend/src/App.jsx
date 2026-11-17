@@ -13,7 +13,7 @@ const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage.jsx'))
 
 // Routes
 //   /              public landing page
-//   /login         demo login
+//   /login         Clerk sign-in
 //   /app           dashboard (signed-in only)
 //   /app/api       Swagger API reference (signed-in only)
 function App() {
