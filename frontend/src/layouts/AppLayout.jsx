@@ -5,10 +5,12 @@ import AppFooter from '../components/AppFooter.jsx'
 import Breadcrumbs from '../components/Breadcrumbs.jsx'
 import UserAvatar from '../components/UserAvatar.jsx'
 import { useApiHealth } from '../api/useApiHealth.js'
+import { useLeadReminders } from '../hooks/useLeadReminders.js'
 import './AppLayout.css'
 
 const NAV_ITEMS = [
   { to: '/app', label: 'Dashboard', end: true },
+  { to: '/app/leads', label: 'Leads' },
   { to: '/app/api', label: 'API reference' },
 ]
 
@@ -21,6 +23,7 @@ function crumbsFor(pathname) {
 }
 
 function AppLayout() {
+  useLeadReminders()
   const { user, logout } = useAuth()
   const navigate = useNavigate()
   const { pathname } = useLocation()
