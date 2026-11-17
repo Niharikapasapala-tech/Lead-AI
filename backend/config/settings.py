@@ -10,18 +10,13 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
-from pathlib import Path
-<<<<<<< Updated upstream
-=======
 import os
+import json
+from pathlib import Path
 from dotenv import load_dotenv
 
->>>>>>> Stashed changes
-
-# Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-load_dotenv()  # Load environment variables from .env file
 load_dotenv(BASE_DIR / ".env")
 
 # Quick-start development settings - unsuitable for production
@@ -34,6 +29,15 @@ SECRET_KEY = 'django-insecure-(7wlqyw&d@)p&63^a#6mg8ngoizwa_=%5y)b&m+k5$nw8-!@2b
 DEBUG = True
 
 ALLOWED_HOSTS = ['*']
+
+# Clerk Configuration
+CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY")
+
+CLERK_JWT_KEY = os.getenv("CLERK_JWT_KEY")
+
+CLERK_AUTHORIZED_PARTIES = os.getenv(
+    "CLERK_AUTHORIZED_PARTIES", "[]"
+)
 
 
 # Application definition
@@ -139,15 +143,7 @@ CORS_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://localhost:5174']
 
 # Django REST Framework Settings
 REST_FRAMEWORK = {
-    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
-    'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
-    ],
-    # Basic abuse protection for the open task endpoints.
-    'DEFAULT_THROTTLE_RATES': {
-        'anon': '120/minute',
-        'user': '600/minute',
-    },
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "api.clerk_auth.ClerkAuthentication",
@@ -157,7 +153,10 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
     ],
 
-
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "120/minute",
+        "user": "600/minute",
+    },
 }
 
 # Swagger / OpenAPI Settings via drf-spectacular

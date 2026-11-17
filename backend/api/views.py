@@ -1,11 +1,10 @@
 import logging
-
-from drf_spectacular.utils import OpenApiExample, extend_schema
+from drf_spectacular.utils import OpenApiExample, extend_schema, OpenApiResponse
 from rest_framework import serializers, status
-from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
+from rest_framework.permissions import AllowAny,IsAuthenticated
 
 from .endpoints import Endpoint
 
@@ -29,7 +28,7 @@ class TaskView(APIView):
     switch permission_classes to IsAuthenticated.
     """
 
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated] 
     throttle_classes = [AnonRateThrottle, UserRateThrottle]
     endpoint: Endpoint
 
@@ -67,7 +66,6 @@ def build_view(spec: Endpoint):
         operation_id=spec.name[0].lower() + spec.name[1:],
         tags=[spec.tag],
         summary=spec.summary,
-        auth=[],  # open endpoint: no login needed
         description=description,
         request=request_serializer,
         responses={
@@ -102,3 +100,34 @@ class HealthView(APIView):
         from .endpoints import ENDPOINTS
 
         return Response({"status": "ok", "endpoints": len(ENDPOINTS)})
+
+
+class MeResponseSerializer(serializers.Serializer):
+    id = serializers.CharField()
+    email = serializers.EmailField(allow_blank=True)
+
+
+class MeAPIView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        tags=["Authentication"],
+        summary="Get current authenticated user",
+        description="Returns the currently authenticated Clerk user details.",
+        responses={
+            200: MeResponseSerializer,
+            401: OpenApiResponse(
+                description="Authentication credentials were not provided or are invalid."
+            ),
+        },
+    )
+    def get(self, request):
+
+        return Response(
+            {
+                "id": request.user.id,
+                "email": request.user.payload.get("email", ""),
+            },
+            status=status.HTTP_200_OK,
+        )

@@ -39,7 +39,6 @@ class ClerkAuthentication(BaseAuthentication):
             ),
         )
 
-        print("ClerkAuthentication state:", state)
 
         if not state.is_signed_in:
 

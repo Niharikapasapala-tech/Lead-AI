@@ -1,14 +1,28 @@
+
 from django.core.cache import cache
 from django.test import TestCase
 from rest_framework.test import APIClient
+
+from types import SimpleNamespace
 
 from .endpoints import ENDPOINTS
 
 
 class EndpointTests(TestCase):
     def setUp(self):
-        cache.clear()  # reset throttle counters between tests
+        cache.clear()
         self.client = APIClient()
+
+        self.test_user = SimpleNamespace(
+            id="user_test123",
+            pk="user_test123",  # Required by DRF UserRateThrottle
+            payload={"email": "test@example.com"},
+            is_authenticated=True,
+            is_anonymous=False,
+            is_active=True,
+        )
+
+        self.client.force_authenticate(user=self.test_user)
 
     def post(self, path, body):
         return self.client.post(f"/api/v1/{path}/", body, format="json")
@@ -21,9 +35,15 @@ class EndpointTests(TestCase):
                 self.assertEqual(res.status_code, 200, res.content)
 
     def test_health(self):
-        res = self.client.get("/api/v1/health/")
+        # Health endpoint must be accessible without authentication.
+        client = APIClient()
+        res = client.get("/api/v1/health/")
+
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json(), {"status": "ok", "endpoints": len(ENDPOINTS)})
+        self.assertEqual(
+            res.json(),
+            {"status": "ok", "endpoints": len(ENDPOINTS)}
+        )
 
     def test_known_results(self):
         cases = [
@@ -41,6 +61,7 @@ class EndpointTests(TestCase):
             ("reports/conversion-rate", {"converted": 0, "total": 0}, {"rate": 0.0}),
             ("leads/assign", {"leads": ["A", "B", "C"], "reps": ["X", "Y"]}, {"assignments": {"X": ["A", "C"], "Y": ["B"]}}),
         ]
+
         for path, body, expected in cases:
             with self.subTest(endpoint=path):
                 res = self.post(path, body)
@@ -61,6 +82,7 @@ class EndpointTests(TestCase):
             ("ai/intent", {}),
             ("ai/intent", {"message": "x" * 5000}),
         ]
+
         for path, body in cases:
             with self.subTest(endpoint=path, body=str(body)[:60]):
                 res = self.post(path, body)
@@ -70,9 +92,34 @@ class EndpointTests(TestCase):
         res = self.client.get("/api/v1/ai/intent/")
         self.assertEqual(res.status_code, 405)
 
+    def test_me_returns_authenticated_user(self):
+        res = self.client.get("/api/v1/me/")
+
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(
+            res.json(),
+            {
+                "id": "user_test123",
+                "email": "test@example.com",
+            },
+        )
+
+    def test_me_without_authentication_returns_401(self):
+        client = APIClient()
+        res = client.get("/api/v1/me/")
+
+        self.assertEqual(res.status_code, 401)
+
     def test_schema_lists_every_endpoint(self):
-        res = self.client.get("/api/schema/", HTTP_ACCEPT="application/json")
+        # Schema must be publicly accessible.
+        client = APIClient()
+        res = client.get(
+            "/api/schema/",
+            HTTP_ACCEPT="application/json"
+        )
+
         self.assertEqual(res.status_code, 200)
         paths = res.json()["paths"]
+
         for spec in ENDPOINTS:
             self.assertIn(f"/api/v1/{spec.path}/", paths)
