@@ -1,0 +1,18 @@
+.lead-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lead-tags-chip {
+  background: #e5e7eb;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.lead-tags-empty {
+  color: grey;
+  font-size: 12px;
+  margin: 0;
+}
