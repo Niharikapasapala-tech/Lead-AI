@@ -4,6 +4,7 @@ import LeadForm from '../components/leads/LeadForm.jsx'
 import LeadTable from '../components/leads/LeadTable.jsx'
 import { getLeads, nextLeadId, saveLeads } from '../data/leadStore.js'
 import './LeadsPage.css'
+import '../LeadsUi.css'
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState(getLeads)
