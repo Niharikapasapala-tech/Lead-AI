@@ -3,13 +3,20 @@ import { useEffect, useMemo, useState } from 'react'
 import LeadDetails from '../components/leads/LeadDetails.jsx'
 import LeadForm from '../components/leads/LeadForm.jsx'
 import LeadTable from '../components/leads/LeadTable.jsx'
-import { getLeads, nextLeadId, saveLeads } from '../data/leadStore.js'
+import {
+  listLeads,
+  createLead,
+  updateLead,
+  deleteLead,
+} from '../api/leadsService.js'
 import Toast from '../components/Toast.jsx'
 import './LeadsPage.css'
 import '../LeadsUi.css'
 
 export default function LeadsPage() {
-  const [leads, setLeads] = useState(getLeads)
+  const [leads, setLeads] = useState([])
+  const [loading, setLoading] = useState(true)
+
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('All')
   const [formOpen, setFormOpen] = useState(false)
@@ -17,6 +24,28 @@ export default function LeadsPage() {
   const [viewing, setViewing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [toastMessage, setToastMessage] = useState('')
+
+  // Load leads from the service
+  const loadLeads = async () => {
+    try {
+      setLoading(true)
+
+      const result = await listLeads({
+        page: 1,
+        pageSize: 1000,
+      })
+
+      setLeads(result.items)
+    } catch (error) {
+      setToastMessage(error.message || 'Unable to load leads')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadLeads()
+  }, [])
 
   // Automatically hide notification after 3 seconds
   useEffect(() => {
@@ -29,80 +58,93 @@ export default function LeadsPage() {
     return () => clearTimeout(timer)
   }, [toastMessage])
 
-  const updateLeads = (next) => {
-    setLeads(next)
-    saveLeads(next)
-  }
-
+  // Search and status filtering
   const filteredLeads = useMemo(() => {
     const query = search.trim().toLowerCase()
 
-    return leads.filter((lead) => {
-      const matchesQuery =
-        !query ||
-        [lead.name, lead.email, lead.phone, lead.company].some(
-          (value) => String(value || '').toLowerCase().includes(query)
-        )
+    return leads
+      .filter((lead) => {
+        const matchesQuery =
+          !query ||
+          [lead.name, lead.email, lead.phone, lead.company].some(
+            (value) =>
+              String(value || '').toLowerCase().includes(query)
+          )
 
-      return matchesQuery && (status === 'All' || lead.status === status)
-    }).sort(
-      (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
-    )
+        return matchesQuery &&
+          (status === 'All' || lead.status === status)
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt || 0) -
+          new Date(a.createdAt || 0)
+      )
   }, [leads, search, status])
 
-  const saveLead = (values) => {
-    if (editing) {
-      updateLeads(
-        leads.map((lead) =>
-          lead.id === editing.id
-            ? { ...lead, ...values, followUpDone: false }
-            : lead
-        )
-      )
-
-      setToastMessage('Lead updated successfully!')
-    } else {
-      updateLeads([
-        {
+  // Add or update a lead
+  const saveLead = async (values) => {
+    try {
+      if (editing) {
+        await updateLead(editing.id, {
           ...values,
-          id: nextLeadId(leads),
-          createdAt: new Date().toISOString(),
           followUpDone: false,
-          score: 0,
-          tags: [],
-        },
-        ...leads,
-      ])
+        })
 
-      setToastMessage('Lead added successfully!')
+        setToastMessage('Lead updated successfully!')
+      } else {
+        await createLead(values)
+
+        setToastMessage('Lead added successfully!')
+      }
+
+      await loadLeads()
+
+      setFormOpen(false)
+      setEditing(null)
+    } catch (error) {
+      setToastMessage(error.message || 'Unable to save lead')
     }
-
-    setFormOpen(false)
-    setEditing(null)
   }
 
+  // Open edit form
   const openEdit = (lead) => {
     setViewing(null)
     setEditing(lead)
     setFormOpen(true)
   }
 
-  const confirmDelete = () => {
-    updateLeads(leads.filter((lead) => lead.id !== deleting.id))
-    setDeleting(null)
-    setViewing(null)
-    setToastMessage('Lead deleted successfully!')
+  // Delete a lead
+  const confirmDelete = async () => {
+    if (!deleting) return
+
+    try {
+      await deleteLead(deleting.id)
+
+      setDeleting(null)
+      setViewing(null)
+
+      setToastMessage('Lead deleted successfully!')
+
+      await loadLeads()
+    } catch (error) {
+      setToastMessage(error.message || 'Unable to delete lead')
+    }
   }
 
-  const completeFollowUp = (lead) =>
-    updateLeads(
-      leads.map((item) =>
-        item.id === lead.id
-          ? { ...item, followUpDone: true }
-          : item
-      )
-    )
+  // Complete follow-up
+  const completeFollowUp = async (lead) => {
+    try {
+      await updateLead(lead.id, {
+        followUpDone: true,
+      })
 
+      await loadLeads()
+    } catch (error) {
+      setToastMessage(error.message || 'Unable to update follow-up')
+    }
+  }
+
+  // Request browser notifications
   const requestNotifications = async () => {
     if (
       'Notification' in window &&
@@ -112,8 +154,14 @@ export default function LeadsPage() {
     }
   }
 
-  const hot = leads.filter((lead) => lead.status === 'Hot').length
-  const warm = leads.filter((lead) => lead.status === 'Warm').length
+  const hot = leads.filter(
+    (lead) => lead.status === 'Hot'
+  ).length
+
+  const warm = leads.filter(
+    (lead) => lead.status === 'Warm'
+  ).length
+
   const due = leads.filter(
     (lead) => lead.followUpAt && !lead.followUpDone
   ).length
@@ -202,13 +250,17 @@ export default function LeadsPage() {
           </div>
         </div>
 
-        <LeadTable
-          leads={filteredLeads}
-          onView={setViewing}
-          onEdit={openEdit}
-          onDelete={setDeleting}
-          onComplete={completeFollowUp}
-        />
+        {loading ? (
+          <p>Loading leads...</p>
+        ) : (
+          <LeadTable
+            leads={filteredLeads}
+            onView={setViewing}
+            onEdit={openEdit}
+            onDelete={setDeleting}
+            onComplete={completeFollowUp}
+          />
+        )}
       </section>
 
       <section className="leads-reminder-info">
@@ -220,7 +272,9 @@ export default function LeadsPage() {
             Browser notifications require your permission.
           </p>
         </div>
-        <span className="leads-reminder-state">Active in this session</span>
+        <span className="leads-reminder-state">
+          Active in this session
+        </span>
       </section>
 
       {formOpen && (
