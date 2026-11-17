@@ -11,10 +11,18 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 from pathlib import Path
+<<<<<<< Updated upstream
+=======
+import os
+from dotenv import load_dotenv
+
+>>>>>>> Stashed changes
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+load_dotenv()  # Load environment variables from .env file
+load_dotenv(BASE_DIR / ".env")
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
@@ -140,6 +148,17 @@ REST_FRAMEWORK = {
         'anon': '120/minute',
         'user': '600/minute',
     },
+<<<<<<< Updated upstream
+=======
+
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "api.clerk_auth.ClerkAuthentication",
+    ],
+
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
+>>>>>>> Stashed changes
 }
 
 # Swagger / OpenAPI Settings via drf-spectacular
