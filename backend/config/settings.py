@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'corsheaders',
     'drf_spectacular',
+    'api',
 ]
 
 MIDDLEWARE = [
@@ -134,14 +135,31 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ],
+    # Basic abuse protection for the open task endpoints.
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '120/minute',
+        'user': '600/minute',
+    },
 }
 
 # Swagger / OpenAPI Settings via drf-spectacular
 SPECTACULAR_SETTINGS = {
     'TITLE': 'LeadPilot CRM API',
-    'DESCRIPTION': 'LeadPilot CRM Backend API, featuring the Lead Note Sentiment Checker (Task 11) and Lead Management endpoints.',
+    'DESCRIPTION': 'Lead task endpoints built by the team. Each endpoint wraps one helper from backend/lead_tasks. All task endpoints are POST with a JSON body.',
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    'COMPONENT_SPLIT_REQUEST': True,
+    'ENUM_NAME_OVERRIDES': {
+        'LevelEnum': ['High', 'Medium', 'Low'],
+        'LeadStatusEnum': ['New', 'Contacted', 'Qualified', 'Won', 'Lost'],
+    },
+    'TAGS': [
+        {'name': 'AI', 'description': 'Text helpers for the AI assistant: intent, urgency, sentiment, keywords, prompts.'},
+        {'name': 'Scoring', 'description': 'Lead score, category, status flow and follow-up timing.'},
+        {'name': 'Data quality', 'description': 'Clean and validate lead data before saving it.'},
+        {'name': 'Lists & reports', 'description': 'Search, sort, assign and summarise leads.'},
+        {'name': 'System', 'description': 'Health check.'},
+    ],
     'SWAGGER_UI_SETTINGS': {
         'deepLinking': True,
         'persistAuthorization': True,

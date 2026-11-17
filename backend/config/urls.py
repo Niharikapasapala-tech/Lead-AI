@@ -1,5 +1,5 @@
 from django.contrib import admin
-from django.urls import path, re_path
+from django.urls import include, path, re_path
 from django.http import JsonResponse
 from drf_spectacular.views import (
     SpectacularAPIView,
@@ -19,7 +19,8 @@ def home_view(request):
         },
         "endpoints": {
             "status": "/api/status/",
-            "sentiment": "/api/sentiment/",
+            "health": "/api/v1/health/",
+            "lead_tasks": "/api/v1/ (see /api/docs/)",
             "admin": "/admin/"
         }
     })
@@ -31,6 +32,7 @@ urlpatterns = [
     path('', home_view, name='home'),
     path('admin/', admin.site.urls),
     path('api/status/', sample_api, name='api_status'),
+    path('api/v1/', include('api.urls')),
     
     
 

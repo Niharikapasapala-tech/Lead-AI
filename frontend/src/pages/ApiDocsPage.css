@@ -1,0 +1,89 @@
+.apidocs {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.apidocs-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.apidocs-heading h1 {
+  margin: 0 0 4px;
+  font-size: 26px;
+}
+
+.apidocs-heading p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.apidocs-panel {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.apidocs-center .loading-spinner-container {
+  min-height: 240px;
+}
+
+.apidocs-offline {
+  padding: 24px;
+}
+
+.apidocs-offline h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+
+.apidocs-offline p {
+  margin: 0 0 12px;
+  color: var(--color-text-muted);
+}
+
+.apidocs-offline pre {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: #0f172a;
+  color: #e2e8f0;
+  font-size: 13px;
+  overflow-x: auto;
+}
+
+/* Swagger UI fits inside the dashboard card */
+.apidocs-swagger {
+  padding: 4px 8px 16px;
+  overflow: hidden;
+}
+
+.apidocs-swagger .swagger-ui {
+  font-family: var(--font-sans);
+}
+
+.apidocs-swagger .swagger-ui .info {
+  margin: 20px 0;
+}
+
+.apidocs-swagger .swagger-ui .info .title {
+  font-family: var(--font-sans);
+}
+
+.apidocs-swagger .swagger-ui .wrapper {
+  max-width: none;
+  padding: 0 12px;
+}
+
+.apidocs-swagger .swagger-ui .scheme-container {
+  display: none;
+}
+
+.apidocs-swagger .swagger-ui .opblock-tag {
+  font-family: var(--font-sans);
+}

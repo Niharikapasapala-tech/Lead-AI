@@ -1,16 +1,43 @@
-import SideNav from './components/SideNav.jsx'
-import AiTypingIndicator from './components/AiTypingIndicator.jsx'
+import { Suspense, lazy } from 'react'
+import { Route, Routes } from 'react-router-dom'
+import RequireAuth from './auth/RequireAuth.jsx'
+import LoadingSpinner from './components/LoadingSpinner.jsx'
+import AppLayout from './layouts/AppLayout.jsx'
+import DashboardPage from './pages/DashboardPage.jsx'
+import LandingPage from './pages/LandingPage.jsx'
+import LoginPage from './pages/LoginPage.jsx'
+import NotFoundPage from './pages/NotFoundPage.jsx'
 
+// Swagger UI is large, so it is only downloaded when the API page is opened.
+const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage.jsx'))
+
+// Routes
+//   /              public landing page
+//   /login         demo login
+//   /app           dashboard (signed-in only)
+//   /app/api       Swagger API reference (signed-in only)
 function App() {
   return (
-    <div style={{ display: 'flex' }}>
-      <SideNav />
-      <main style={{ padding: '2rem', flex: 1, fontFamily: 'sans-serif' }}>
-        <h1>Dashboard</h1>
-        <h3>TEST - My AiTypingIndicator:</h3>
-        <AiTypingIndicator />
-      </main>
-    </div>
+    <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/login" element={<LoginPage />} />
+
+      <Route element={<RequireAuth />}>
+        <Route path="/app" element={<AppLayout />}>
+          <Route index element={<DashboardPage />} />
+          <Route
+            path="api"
+            element={
+              <Suspense fallback={<LoadingSpinner message="Loading API reference..." />}>
+                <ApiDocsPage />
+              </Suspense>
+            }
+          />
+        </Route>
+      </Route>
+
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
   )
 }
 
