@@ -1,0 +1,21 @@
+
+.lead-status-badge {
+  display: inline-block;
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: white;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.lead-status-badge-hot {
+  background-color: red;
+}
+
+.lead-status-badge-warm {
+  background-color: orange;
+}
+
+.lead-status-badge-cold {
+  background-color: blue;
+}
