@@ -1,0 +1,33 @@
+
+.error-message {
+  background-color: #fef2f2;
+  border: 1px solid #ef4444;
+  border-left: 4px solid #dc2626;
+  padding: 12px;
+  border-radius: 8px;
+}
+
+.error-message strong {
+  display: block;
+  color: #991b1b;
+}
+
+.error-message p {
+  color: #7f1d1d;
+  margin: 8px 0;
+}
+
+.error-message-button {
+  background-color: #dc2626;
+  color: white;
+  border: none;
+  padding: 8px 14px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.error-message small {
+  display: block;
+  margin-top: 8px;
+  color: #6b7280;
+}

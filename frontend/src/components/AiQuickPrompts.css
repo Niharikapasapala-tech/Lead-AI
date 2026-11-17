@@ -1,0 +1,39 @@
+
+.ai-quick-prompts {
+  width: 100%;
+}
+
+.ai-quick-prompts-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-quick-prompts-button {
+  padding: 10px 16px;
+  background-color: #ffffff;
+  color: #7138c8;
+  border: 1px solid #7138c8;
+  border-radius: 20px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.ai-quick-prompts-button:hover {
+  background-color: #f3edfc;
+}
+
+.ai-quick-prompts-selected {
+  background-color: #7138c8;
+  color: #ffffff;
+}
+
+.ai-quick-prompts-answer {
+  margin-top: 16px;
+  padding: 12px;
+  background-color: #f5f0fc;
+  border-radius: 8px;
+  color: #333333;
+  font-size: 14px;
+}

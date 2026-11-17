@@ -1,0 +1,26 @@
+.breadcrumbs-container {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.breadcrumbs-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.breadcrumbs-separator {
+  color: #888888;
+}
+
+.breadcrumbs-link {
+  color: #2685d8;
+  font-weight: 400;
+}
+
+.breadcrumbs-current {
+  color: #222222;
+  font-weight: 700;
+}
