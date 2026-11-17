@@ -117,5 +117,7 @@ class CurrentUserView(APIView):
 
             "data": {
                 "clerk_user_id": request.user.id,
+                "clerk_email": request.user.payload.get("email"),
             }
         })
+
