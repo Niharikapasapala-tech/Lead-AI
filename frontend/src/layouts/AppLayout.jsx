@@ -34,7 +34,7 @@ function AppLayout() {
   const handleLogout = () => {
     startTransition(() => {
       logout()
-      navigate('/', { replace: true })
+      navigate('/', { replace: true }) 
     })
   }
 
