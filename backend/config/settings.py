@@ -148,8 +148,6 @@ REST_FRAMEWORK = {
         'anon': '120/minute',
         'user': '600/minute',
     },
-<<<<<<< Updated upstream
-=======
 
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "api.clerk_auth.ClerkAuthentication",
@@ -158,7 +156,8 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
->>>>>>> Stashed changes
+
+
 }
 
 # Swagger / OpenAPI Settings via drf-spectacular
