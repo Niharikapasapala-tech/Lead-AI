@@ -10,4 +10,5 @@ python-dotenv==1.1.1
 sqlparse==0.6.1
 typing_extensions==4.16.0
 drf-spectacular>=0.28.0
-
+python-dotenv==1.1.1
+clerk-backend-api
