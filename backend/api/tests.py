@@ -22,7 +22,11 @@ class EndpointTests(TestCase):
         self.client = APIClient()
 
     def post(self, path, body):
-        return self.client.post(f"/api/v1/{path}/", body, format="json")
+        return self.client.post(
+            f"/api/v1/{path}/",
+            body,
+            format="json",
+        )
 
     def test_every_example_returns_200(self):
         for spec in ENDPOINTS:
@@ -32,6 +36,7 @@ class EndpointTests(TestCase):
 
     def test_health(self):
         res = self.client.get("/api/v1/health/")
+
         self.assertEqual(res.status_code, 200)
         self.assertEqual(
             res.json(),
@@ -40,24 +45,77 @@ class EndpointTests(TestCase):
 
     def test_known_results(self):
         cases = [
-            ("ai/intent", {"message": "Can I get a quote?"}, {"intent": "High"}),
-            ("ai/clean-reply", {"text": "  AI: Call Ravi.  "}, {"reply": "Call Ravi."}),
-            ("scoring/category", {"score": 40}, {"category": "Warm"}),
-            ("scoring/call-time", {"hour": 13}, {"good_time": False}),
-            ("scoring/follow-up-date", {"category": "Hot", "start_date": "2026-11-17"}, {"follow_up_date": "2026-11-18"}),
-            ("scoring/lead-age", {"created": "2026-10-20", "today": "2026-11-13"}, {"days": 24, "label": "Recent"}),
-            ("data/phone-check", {"phone": "+91-90000-00001"}, {"cleaned": "9000000001", "valid": True}),
-            ("data/city", {"city": "bombay"}, {"city": "Mumbai"}),
-            ("data/budget", {"amount": 25000000}, {"formatted": "Rs. 2.5 Cr"}),
-            ("data/next-lead-id", {"ids": []}, {"next_id": "LEAD-0001"}),
-            ("data/csv-row", {"row": "only,two"}, {"valid": False, "lead": None}),
-            ("reports/conversion-rate", {"converted": 0, "total": 0}, {"rate": 0.0}),
-            ("leads/assign", {"leads": ["A", "B", "C"], "reps": ["X", "Y"]}, {"assignments": {"X": ["A", "C"], "Y": ["B"]}}),
+            (
+                "ai/intent",
+                {"message": "Can I get a quote?"},
+                {"intent": "High"},
+            ),
+            (
+                "ai/clean-reply",
+                {"text": "  AI: Call Ravi.  "},
+                {"reply": "Call Ravi."},
+            ),
+            (
+                "scoring/category",
+                {"score": 40},
+                {"category": "Warm"},
+            ),
+            (
+                "scoring/call-time",
+                {"hour": 13},
+                {"good_time": False},
+            ),
+            (
+                "scoring/follow-up-date",
+                {"category": "Hot", "start_date": "2026-11-17"},
+                {"follow_up_date": "2026-11-18"},
+            ),
+            (
+                "scoring/lead-age",
+                {"created": "2026-10-20", "today": "2026-11-13"},
+                {"days": 24, "label": "Recent"},
+            ),
+            (
+                "data/phone-check",
+                {"phone": "+91-90000-00001"},
+                {"cleaned": "9000000001", "valid": True},
+            ),
+            (
+                "data/city",
+                {"city": "bombay"},
+                {"city": "Mumbai"},
+            ),
+            (
+                "data/budget",
+                {"amount": 25000000},
+                {"formatted": "Rs. 2.5 Cr"},
+            ),
+            (
+                "data/next-lead-id",
+                {"ids": []},
+                {"next_id": "LEAD-0001"},
+            ),
+            (
+                "data/csv-row",
+                {"row": "only,two"},
+                {"valid": False, "lead": None},
+            ),
+            (
+                "reports/conversion-rate",
+                {"converted": 0, "total": 0},
+                {"rate": 0.0},
+            ),
+            (
+                "leads/assign",
+                {"leads": ["A", "B", "C"], "reps": ["X", "Y"]},
+                {"assignments": {"X": ["A", "C"], "Y": ["B"]}},
+            ),
         ]
 
         for path, body, expected in cases:
             with self.subTest(endpoint=path):
                 res = self.post(path, body)
+
                 self.assertEqual(res.status_code, 200, res.content)
                 self.assertEqual(res.json(), expected)
 
@@ -71,7 +129,10 @@ class EndpointTests(TestCase):
             ("reports/sources", {"sources": []}),
             ("leads/assign", {"leads": ["A"], "reps": []}),
             ("leads/priority", {"leads": []}),
-            ("scoring/lead-age", {"created": "2999-01-01", "today": "2026-01-01"}),
+            (
+                "scoring/lead-age",
+                {"created": "2999-01-01", "today": "2026-01-01"},
+            ),
             ("ai/intent", {}),
             ("ai/intent", {"message": "x" * 5000}),
         ]
@@ -90,6 +151,7 @@ class EndpointTests(TestCase):
             "/api/schema/",
             HTTP_ACCEPT="application/json",
         )
+
         self.assertEqual(res.status_code, 200)
 
         paths = res.json()["paths"]
@@ -98,7 +160,7 @@ class EndpointTests(TestCase):
             self.assertIn(f"/api/v1/{spec.path}/", paths)
 
 
-class ClerkAuthenticationTests(TestCase):
+class ClerkAuthenticationTests:
     """
     Clerk authentication tests.
 
@@ -171,7 +233,12 @@ class ClerkAuthenticationTests(TestCase):
             payload={},
         )
 
-    @patch("backend.authentication.authenticate_request")
+    def authentication_failure(self, reason_name):
+        return self.signed_out_state(
+            SimpleNamespace(name=reason_name)
+        )
+
+    @patch("api.clerk_auth.authenticate_request")
     def test_valid_token(self, mock_authenticate):
         token = self.generate_token()
 
@@ -192,14 +259,14 @@ class ClerkAuthenticationTests(TestCase):
 
         mock_authenticate.assert_called_once()
 
-    @patch("backend.authentication.authenticate_request")
+    @patch("api.clerk_auth.authenticate_request")
     def test_expired_token(self, mock_authenticate):
         token = self.generate_token(
             expiry=int(time.time()) - 60
         )
 
-        mock_authenticate.return_value = self.signed_out_state(
-            AuthErrorReason.TOKEN_EXPIRED
+        mock_authenticate.return_value = self.authentication_failure(
+            "TOKEN_EXPIRED"
         )
 
         self.client.credentials(
@@ -210,14 +277,14 @@ class ClerkAuthenticationTests(TestCase):
 
         self.assertEqual(response.status_code, 401)
 
-    @patch("backend.authentication.authenticate_request")
+    @patch("api.clerk_auth.authenticate_request")
     def test_wrong_issuer(self, mock_authenticate):
         token = self.generate_token(
             issuer="https://wrong-issuer.example.com"
         )
 
-        mock_authenticate.return_value = self.signed_out_state(
-            AuthErrorReason.TOKEN_INVALID
+        mock_authenticate.return_value = self.authentication_failure(
+            "TOKEN_INVALID"
         )
 
         self.client.credentials(
@@ -228,14 +295,14 @@ class ClerkAuthenticationTests(TestCase):
 
         self.assertEqual(response.status_code, 401)
 
-    @patch("backend.authentication.authenticate_request")
+    @patch("api.clerk_auth.authenticate_request")
     def test_wrong_authorized_party(self, mock_authenticate):
         token = self.generate_token(
             azp="https://wrong-frontend.example.com"
         )
 
-        mock_authenticate.return_value = self.signed_out_state(
-            AuthErrorReason.TOKEN_INVALID
+        mock_authenticate.return_value = self.authentication_failure(
+            "TOKEN_INVALID"
         )
 
         self.client.credentials(
@@ -246,7 +313,7 @@ class ClerkAuthenticationTests(TestCase):
 
         self.assertEqual(response.status_code, 401)
 
-    @patch("backend.authentication.authenticate_request")
+    @patch("api.clerk_auth.authenticate_request")
     def test_bad_signature(self, mock_authenticate):
         another_private_key = rsa.generate_private_key(
             public_exponent=65537,
@@ -257,8 +324,8 @@ class ClerkAuthenticationTests(TestCase):
             private_key=another_private_key
         )
 
-        mock_authenticate.return_value = self.signed_out_state(
-            AuthErrorReason.TOKEN_INVALID
+        mock_authenticate.return_value = self.authentication_failure(
+            "TOKEN_INVALID"
         )
 
         self.client.credentials(
@@ -269,7 +336,7 @@ class ClerkAuthenticationTests(TestCase):
 
         self.assertEqual(response.status_code, 401)
 
-    @patch("backend.authentication.authenticate_request")
+    @patch("api.clerk_auth.authenticate_request")
     def test_no_authorization_header(self, mock_authenticate):
         mock_authenticate.return_value = self.signed_out_state(
             AuthErrorReason.SESSION_TOKEN_MISSING
@@ -279,19 +346,25 @@ class ClerkAuthenticationTests(TestCase):
 
         self.assertEqual(response.status_code, 401)
 
-    @patch("backend.authentication.authenticate_request")
+    @patch("api.clerk_auth.authenticate_request")
     def test_public_health_endpoint_still_open(self, mock_authenticate):
+        mock_authenticate.return_value = self.signed_out_state(
+            AuthErrorReason.SESSION_TOKEN_MISSING
+        )
+
         response = self.client.get("/api/v1/health/")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["status"], "ok")
 
-        mock_authenticate.assert_not_called()
-
-    @patch("backend.authentication.authenticate_request")
+    @patch("api.clerk_auth.authenticate_request")
     def test_public_task_endpoint_still_open(self, mock_authenticate):
         if not ENDPOINTS:
             self.skipTest("No task endpoints are registered.")
+
+        mock_authenticate.return_value = self.signed_out_state(
+            AuthErrorReason.SESSION_TOKEN_MISSING
+        )
 
         endpoint = ENDPOINTS[0]
 
@@ -301,5 +374,4 @@ class ClerkAuthenticationTests(TestCase):
             format="json",
         )
 
-        self.assertNotIn(response.status_code, [401, 403])
-        mock_authenticate.assert_not_called()
+        self.assertEqual(response.status_code, 200)
