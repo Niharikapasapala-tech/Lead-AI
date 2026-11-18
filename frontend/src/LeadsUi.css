@@ -1,0 +1,53 @@
+.leads-table { min-width: 760px; }
+.leads-table th { font-size: 12px; padding: 14px 16px; }
+.leads-table td { font-size: 14px; padding: 16px; }
+.leads-table tbody tr { transition: background .15s; }
+.leads-table tbody tr:hover { background: #f1f5f9; }
+
+.lead-pill { padding: 5px 12px; font-size: 12px; }
+
+.lead-actions { gap: 8px; }
+.lead-actions button {
+  padding: 8px 14px;
+  font-size: 13px;
+  border-radius: 8px;
+  transition: all .15s;
+}
+.lead-actions button:hover { border-color: #94a3b8; background: #f1f5f9; }
+.lead-actions .lead-delete-action:hover { background: #fee2e2; border-color: #fca5a5; }
+
+.leads-filter-controls input,
+.leads-filter-controls select,
+.lead-form-grid input,
+.lead-form-grid select,
+.lead-form-grid textarea {
+  border: 1px solid #94a3b8;
+  padding: 11px 13px;
+}
+.leads-filter-controls input::placeholder,
+.lead-form-grid input::placeholder,
+.lead-form-grid textarea::placeholder { color: #64748b; }
+
+.leads-metrics article { transition: transform .15s, box-shadow .15s; }
+.leads-metrics article:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgb(15 23 42 / 8%);
+}
+
+.lead-dialog-actions button {
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lead-dialog-actions button:first-child {
+  border: 1px solid #94a3b8;
+  background: #fff;
+  color: #334155;
+}
+.lead-dialog-actions button:first-child:hover { background: #f1f5f9; }
+.lead-dialog { animation: leadFadeIn .18s ease-out; }
+@keyframes leadFadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
