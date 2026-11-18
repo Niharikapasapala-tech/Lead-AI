@@ -1,5 +1,10 @@
+<<<<<<< Updated upstream
 
 import { useEffect, useMemo, useState } from 'react'
+=======
+import { useEffect, useState } from 'react'
+import { useUser } from '@clerk/react'
+>>>>>>> Stashed changes
 import { Link, useOutletContext } from 'react-router-dom'
 
 import AiChatBubble from '../components/AiChatBubble.jsx'
@@ -27,9 +32,11 @@ import ErrorBoundary from '../shared/ErrorBoundary.jsx'
 import './DashboardPage.css'
 
 function DashboardPage() {
-  const { user } = useAuth()
+  const { user: authUser } = useAuth()
+  const { isLoaded, isSignedIn, user: clerkUser } = useUser()
   const { api } = useOutletContext()
 
+<<<<<<< Updated upstream
   // Search, filter, sorting and pagination states
   const [searchQuery, setSearchQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState('All')
@@ -105,17 +112,138 @@ function DashboardPage() {
   useEffect(() => {
     setPage(1)
   }, [searchQuery, activeFilter, sortBy, rowsPerPage])
+=======
+  const userName =
+    clerkUser?.fullName ||
+    clerkUser?.firstName ||
+    authUser?.name ||
+    'there'
+
+  const userEmail =
+    clerkUser?.primaryEmailAddress?.emailAddress || ''
+
+  const userImage = clerkUser?.imageUrl
+
+  const [firstName, setFirstName] = useState('')
+const [lastName, setLastName] = useState('')
+const [username, setUsername] = useState('')
+const [saving, setSaving] = useState(false)
+const [message, setMessage] = useState('')
+const [error, setError] = useState('')
+
+useEffect(() => {
+  if (clerkUser) {
+    setFirstName(clerkUser.firstName || '')
+    setLastName(clerkUser.lastName || '')
+    setUsername(clerkUser.username || '')
+  }
+}, [clerkUser])
+
+async function handleProfileSave(event) {
+  event.preventDefault()
+
+  setSaving(true)
+  setMessage('')
+  setError('')
+
+  try {
+    await clerkUser.update({
+  firstName: firstName.trim(),
+  lastName: lastName.trim(),
+  username: username.trim(),
+})
+
+    setMessage('Profile updated successfully!')
+  } catch (err) {
+    setError(err.message || 'Unable to update profile.')
+  } finally {
+    setSaving(false)
+  }
+}
+>>>>>>> Stashed changes
 
   return (
     <div className="dash">
       <div className="dash-heading">
+<<<<<<< Updated upstream
         <h1>
           Good to see you, {user?.name?.split(' ')[0] ?? 'there'}
         </h1>
         <p>
           Here is what is happening with your leads. All numbers below are sample data.
         </p>
+=======
+  <h1>Good to see you, {userName.split(' ')[0]}</h1>
+  <p>Here is what is happening with your leads. All numbers below are sample data.</p>
+</div>
+
+<section className="dash-panel profile-card">
+  <h2>My Profile</h2>
+
+  {!isLoaded ? (
+    <p>Loading profile...</p>
+  ) : isSignedIn ? (
+    <>
+      <div className="profile-details">
+        <img
+          src={userImage}
+          alt="User profile"
+          className="profile-image"
+        />
+
+        <div>
+          <h3>{clerkUser.fullName || 'User'}</h3>
+          <p>{userEmail || 'No email available'}</p>
+          <p><strong>Username:</strong> {clerkUser.username || 'Not set'}</p>
+          <p><strong>User ID:</strong> {clerkUser.id}</p>
+        </div>
+>>>>>>> Stashed changes
       </div>
+
+      <form onSubmit={handleProfileSave} className="profile-form">
+        <label>First Name</label>
+        <input
+          type="text"
+          value={firstName}
+          onChange={(event) => setFirstName(event.target.value)}
+          required
+        />
+
+        <label>Last Name</label>
+        <input
+          type="text"
+          value={lastName}
+          onChange={(event) => setLastName(event.target.value)}
+          required
+        />
+
+        <label>Username</label>
+<input
+  type="text"
+  value={username}
+  onChange={(event) => setUsername(event.target.value)}
+  required
+/>
+
+        <label>Email Address</label>
+        <input
+          type="email"
+          value={userEmail}
+          disabled
+        />
+
+        <button type="submit" disabled={saving}>
+          {saving ? 'Saving...' : 'Save Changes'}
+        </button>
+
+        {message && <p className="profile-success">{message}</p>}
+        {error && <p className="profile-error">{error}</p>}
+      </form>
+    </>
+  ) : (
+    <p>Please sign in to view your profile.</p>
+  )}
+</section>
 
       <ErrorBoundary name="Lead stats">
         <LeadStatsCards

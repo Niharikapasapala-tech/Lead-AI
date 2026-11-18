@@ -185,3 +185,78 @@
     flex-wrap: wrap;
   }
 }
+
+
+.profile-card {
+  margin-bottom: 24px;
+}
+
+.profile-details {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+.profile-image {
+  width: 100px;
+  height: 100px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 3px solid #e5e7eb;
+}
+
+.profile-details h3 {
+  margin-bottom: 10px;
+}
+
+.profile-details p {
+  margin: 6px 0;
+}
+
+
+.profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+  max-width: 450px;
+}
+
+.profile-form label {
+  font-weight: 600;
+}
+
+.profile-form input {
+  padding: 11px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.profile-form input:disabled {
+  background: #f3f4f6;
+}
+
+.profile-form button {
+  padding: 12px;
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.profile-form button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.profile-success {
+  color: green;
+}
+
+.profile-error {
+  color: red;
+}
