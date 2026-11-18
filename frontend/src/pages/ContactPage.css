@@ -1,0 +1,8 @@
+.contact-page { max-width: 1100px; margin: 0 auto; padding: 24px 16px; }
+.contact-page__header { margin-bottom: 16px; }
+.contact-page__header h2 { margin: 0; }
+.contact-page__header p { margin: 4px 0 0; color: #6b7280; }
+.contact-page__grid { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; align-items: start; }
+.contact-page__col { display: flex; flex-direction: column; gap: 16px; }
+
+@media (max-width: 800px) { .contact-page__grid { grid-template-columns: 1fr; } }
