@@ -1,6 +1,8 @@
 import time
+from .models import ClerkUserProfile
 from types import SimpleNamespace
 from unittest.mock import patch
+from .models import ClerkUserProfile
 
 import jwt
 from clerk_backend_api.security.types import AuthErrorReason
@@ -20,7 +22,10 @@ class EndpointTests(TestCase):
         self.test_user = SimpleNamespace(
             id="user_test123",
             pk="user_test123",  # Required by DRF UserRateThrottle
-            payload={"email": "test@example.com"},
+            payload={
+    "email": "test@example.com",
+    "full_name": "Test User",
+},
             is_authenticated=True,
             is_anonymous=False,
             is_active=True,
@@ -96,17 +101,22 @@ class EndpointTests(TestCase):
         res = self.client.get("/api/v1/ai/intent/")
         self.assertEqual(res.status_code, 405)
 
+    
     def test_me_returns_authenticated_user(self):
         res = self.client.get("/api/v1/me/")
 
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(
-            res.json(),
-            {
-                "id": "user_test123",
-                "email": "test@example.com",
-            },
-        )
+
+        data = res.json()
+
+        self.assertEqual(data["clerk_id"], "user_test123")
+        self.assertEqual(data["email"], "test@example.com")
+        self.assertEqual(data["full_name"], "Test User")
+        self.assertIsNone(data["phone"])
+
+        self.assertIn("id", data)
+        self.assertIn("created_at", data)
+
 
     def test_me_without_authentication_returns_401(self):
         client = APIClient()
@@ -127,6 +137,115 @@ class EndpointTests(TestCase):
 
         for spec in ENDPOINTS:
             self.assertIn(f"/api/v1/{spec.path}/", paths)
+
+    
+    def test_me_creates_profile_only_once(self):
+        # First request: should create the profile
+        first_response = self.client.get("/api/v1/me/")
+
+        self.assertEqual(first_response.status_code, 200)
+
+        first_data = first_response.json()
+
+        self.assertEqual(
+            ClerkUserProfile.objects.filter(
+                clerk_id="user_test123"
+            ).count(),
+            1,
+        )
+
+        # Second request: should return the existing profile
+        second_response = self.client.get("/api/v1/me/")
+
+        self.assertEqual(second_response.status_code, 200)
+
+        second_data = second_response.json()
+
+        self.assertEqual(first_data["id"], second_data["id"])
+
+        self.assertEqual(
+            ClerkUserProfile.objects.filter(
+                clerk_id="user_test123"
+            ).count(),
+            1,
+        )
+
+    
+    def create_test_profile(self):
+        return ClerkUserProfile.objects.create(
+            clerk_id="user_test123",
+            email="test@example.com",
+            full_name="Test User",
+        )
+
+
+    def test_me_patch_updates_full_name(self):
+        profile = self.create_test_profile()
+
+        res = self.client.patch(
+            "/api/v1/me/",
+            {"full_name": "Updated User"},
+            format="json",
+        )
+
+        self.assertEqual(res.status_code, 200, res.content)
+
+        profile.refresh_from_db()
+
+        self.assertEqual(profile.full_name, "Updated User")
+        self.assertEqual(res.json()["full_name"], "Updated User")
+
+
+    def test_me_patch_updates_phone(self):
+        profile = self.create_test_profile()
+
+        res = self.client.patch(
+            "/api/v1/me/",
+            {"phone": "9876543210"},
+            format="json",
+        )
+
+        self.assertEqual(res.status_code, 200, res.content)
+
+        profile.refresh_from_db()
+
+        self.assertEqual(profile.phone, "9876543210")
+
+
+    def test_me_patch_rejects_invalid_phone(self):
+        self.create_test_profile()
+
+        res = self.client.patch(
+            "/api/v1/me/",
+            {"phone": "12345"},
+            format="json",
+        )
+
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(
+            res.json()["error"],
+            "Phone number must contain 10 digits",
+        )
+        self.assertEqual(res.json()["field"], "phone")
+
+
+    def test_me_patch_rejects_email_update(self):
+        self.create_test_profile()
+
+        res = self.client.patch(
+            "/api/v1/me/",
+            {"email": "new@example.com"},
+            format="json",
+        )
+
+        self.assertEqual(res.status_code, 400)
+
+        self.assertEqual(
+            res.json()["field"],
+            "email",
+        )
+
+
 
 
 class ClerkAuthenticationTests(TestCase):
@@ -152,6 +271,7 @@ class ClerkAuthenticationTests(TestCase):
         payload = {
             "sub": self.user_id,
             "email": "clerk@example.com",
+            "full_name": "Clerk Test User",
             "iat": now,
             "exp": expiry if expiry is not None else now + 300,
         }
@@ -169,17 +289,28 @@ class ClerkAuthenticationTests(TestCase):
     def authenticate_with(self, token):
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
 
-    @patch("api.clerk_auth.authenticate_request")
-    def test_valid_token_returns_user(self, mock_authenticate):
-        token = self.generate_token()
-        mock_authenticate.return_value = self.signed_in_state(token)
-        self.authenticate_with(token)
+    
+@patch("api.clerk_auth.authenticate_request")
+def test_valid_token_returns_user(self, mock_authenticate):
+    token = self.generate_token()
+    mock_authenticate.return_value = self.signed_in_state(token)
+    self.authenticate_with(token)
 
-        res = self.client.get("/api/v1/me/")
+    res = self.client.get("/api/v1/me/")
 
-        self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json(), {"id": self.user_id, "email": "clerk@example.com"})
-        mock_authenticate.assert_called_once()
+    self.assertEqual(res.status_code, 200, res.content)
+
+    data = res.json()
+
+    self.assertEqual(data["clerk_id"], self.user_id)
+    self.assertEqual(data["email"], "clerk@example.com")
+    self.assertEqual(data["full_name"], "Clerk Test User")
+    self.assertIsNone(data["phone"])
+
+    self.assertIn("id", data)
+    self.assertIn("created_at", data)
+
+    mock_authenticate.assert_called_once()
 
     @patch("api.clerk_auth.authenticate_request")
     def test_valid_token_can_call_throttled_task_endpoint(self, mock_authenticate):
