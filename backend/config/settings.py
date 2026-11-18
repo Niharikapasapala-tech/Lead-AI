@@ -11,6 +11,10 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 from pathlib import Path
+import os
+from dotenv import load_dotenv
+
+load_dotenv()  # Load environment variables from .env file
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -129,6 +133,21 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Allow the React dev server to call the API
 CORS_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://localhost:5174']
 
+# Clerk API settings
+CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY")
+
+CLERK_JWT_KEY = os.getenv("CLERK_JWT_KEY", "").replace(
+    "\\n", "\n"
+)
+
+CLERK_AUTHORIZED_PARTIES = [
+    origin.strip()
+    for origin in os.getenv(
+        "CLERK_AUTHORIZED_PARTIES", ""
+    ).split(",")
+    if origin.strip()
+]
+
 # Django REST Framework Settings
 REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
@@ -140,6 +159,14 @@ REST_FRAMEWORK = {
         'anon': '120/minute',
         'user': '600/minute',
     },
+
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "api.clerk_auth.ClerkAuthentication",
+    ],
+
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
 }
 
 # Swagger / OpenAPI Settings via drf-spectacular
