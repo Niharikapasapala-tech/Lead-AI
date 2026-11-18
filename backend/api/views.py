@@ -5,11 +5,13 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny, IsAuthenticated
-
+import re
 from .endpoints import Endpoint
-
 logger = logging.getLogger(__name__)
-
+from api.models import UserProfile
+from api.serializers import MeUpdateSerializer,ProfileErrorSerializer,UserProfileSerializer
+from rest_framework.exceptions import AuthenticationFailed
+logger = logging.getLogger(__name__)
 
 class ErrorResponse(serializers.Serializer):
     detail = serializers.CharField()
@@ -102,32 +104,190 @@ class HealthView(APIView):
         return Response({"status": "ok", "endpoints": len(ENDPOINTS)})
 
 
-class MeResponseSerializer(serializers.Serializer):
-    id = serializers.CharField()
-    email = serializers.EmailField(allow_blank=True)
+
+# class MeResponseSerializer(serializers.ModelSerializer):
+#     class Meta:
+#         model = ClerkUserProfile
+#         fields = [
+#             "id",
+#             "clerk_id",
+#             "email",
+#             "full_name",
+#             "phone",
+#             "created_at",
+#         ]
+#         read_only_fields = fields
+
+
+# class MeUpdateSerializer(serializers.Serializer):
+#     full_name = serializers.CharField(
+#         required=False,
+#         max_length=255,
+#         allow_blank=False
+#     )
+
+#     phone = serializers.CharField(
+#         required=False,
+#         allow_blank=False
+#     )
+
+#     def to_internal_value(self, data):
+#         # Reject fields that users are not allowed to update
+#         allowed_fields = {"full_name", "phone"}
+#         unknown_fields = set(data.keys()) - allowed_fields
+
+#         if unknown_fields:
+#             field = sorted(unknown_fields)[0]
+#             raise serializers.ValidationError({
+#                 field: "This field cannot be updated."
+#             })
+
+#         return super().to_internal_value(data)
+
+#     def validate_phone(self, value):
+#         if not re.fullmatch(r"\d{10}", value):
+#             raise serializers.ValidationError(
+#                 "Phone number must contain 10 digits"
+#             )
+
+#         return value
+
+#     def validate(self, attrs):
+#         if not attrs:
+#             raise serializers.ValidationError(
+#                 "At least one field is required."
+#             )
+
+#         return attrs
+
+    
 
 
 class MeAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    def get_clerk_claims(self, request):
+        claims = request.user.payload
+
+        if not isinstance(claims, dict):
+            raise AuthenticationFailed(
+                "Invalid Clerk authentication payload"
+            )
+
+        if not claims.get("sub"):
+            raise AuthenticationFailed(
+                "Clerk user ID not found in token"
+            )
+
+        return claims
+
+    def get_or_create_profile(self, request):
+
+        claims = self.get_clerk_claims(request)
+
+        clerk_id = claims.get("sub")
+        email = claims.get("email")
+        full_name = claims.get("full_name") or ""
+
+        if not email:
+            raise AuthenticationFailed(
+                "Email not found in Clerk token. "
+                "Configure Clerk session claims."
+            )
+
+        profile, created = UserProfile.objects.get_or_create(
+            clerk_id=clerk_id,
+            defaults={
+                "email": email,
+                "full_name": full_name,
+            },
+        )
+
+        if created:
+            logger.info(
+                "Created profile for Clerk user: %s",
+                clerk_id
+            )
+
+        return profile
+
     @extend_schema(
+        operation_id="getCurrentUser",
         tags=["Authentication"],
-        summary="Get current authenticated user",
-        description="Returns the currently authenticated Clerk user details.",
+        summary="Get current user account",
+        description=(
+            "Returns the authenticated user's account details "
+            "from Supabase. Creates a profile if it does not exist."
+        ),
         responses={
-            200: MeResponseSerializer,
+            200: UserProfileSerializer,
             401: OpenApiResponse(
-                description="Authentication credentials were not provided or are invalid."
+                description="Missing or invalid Clerk token."
             ),
         },
     )
     def get(self, request):
 
+        profile = self.get_or_create_profile(request)
+
+        serializer = UserProfileSerializer(profile)
+
         return Response(
-            {
-                "id": request.user.id,
-                "email": request.user.payload.get("email", ""),
-            },
+            serializer.data,
             status=status.HTTP_200_OK,
         )
+
+    @extend_schema(
+        operation_id="updateCurrentUser",
+        tags=["Authentication"],
+        summary="Update current user account",
+        description=(
+            "Updates the authenticated user's full name "
+            "and phone number. Email cannot be changed here."
+        ),
+        request=MeUpdateSerializer,
+        responses={
+            200: UserProfileSerializer,
+            400: ProfileErrorSerializer,
+            401: OpenApiResponse(
+                description="Missing or invalid Clerk token."
+            ),
+        },
+    )
+    def patch(self, request):
+
+        serializer = MeUpdateSerializer(
+            data=request.data,
+            partial=True,
+        )
+
+        if not serializer.is_valid():
+            errors = serializer.errors
+            field = next(iter(errors), None)
+            message = errors.get(field, ["Invalid input"])[0]
+
+            return Response(
+                {
+                    "error": str(message),
+                    "field": field,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        profile = self.get_or_create_profile(request)
+
+        for field, value in serializer.validated_data.items():
+            setattr(profile, field, value)
+
+        profile.save()
+
+        response_serializer = UserProfileSerializer(profile)
+
+        return Response(
+            response_serializer.data,
+            status=status.HTTP_200_OK,
+        )
+
+
+
