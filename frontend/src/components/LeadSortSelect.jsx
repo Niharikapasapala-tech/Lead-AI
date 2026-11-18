@@ -1,16 +1,13 @@
 
-import { useState } from "react";
 import "./LeadSortSelect.css";
 
-function LeadSortSelect() {
+function LeadSortSelect({ sortBy, onSortChange }) {
   const options = [
     "Newest",
     "Oldest",
     "Score: high to low",
     "Score: low to high"
   ];
-
-  const [sortBy, setSortBy] = useState("Newest");
 
   return (
     <div className="lead-sort-select">
@@ -23,7 +20,7 @@ function LeadSortSelect() {
           id="lead-sort"
           className="lead-sort-select-dropdown"
           value={sortBy}
-          onChange={(event) => setSortBy(event.target.value)}
+          onChange={(event) => onSortChange(event.target.value)}
         >
           {options.map((option) => (
             <option key={option} value={option}>

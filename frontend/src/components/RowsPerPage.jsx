@@ -1,10 +1,7 @@
 
-import { useState } from 'react'
 import './RowsPerPage.css'
 
-function RowsPerPage() {
-  const [rows, setRows] = useState(10)
-
+function RowsPerPage({ rows, onRowsChange }) {
   return (
     <div className="rows-per-page">
       <div className="rows-per-page-buttons">
@@ -13,7 +10,7 @@ function RowsPerPage() {
             key={number}
             type="button"
             className={rows === number ? 'active' : ''}
-            onClick={() => setRows(number)}
+            onClick={() => onRowsChange(number)}
           >
             {number}
           </button>
