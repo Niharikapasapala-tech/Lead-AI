@@ -91,6 +91,18 @@ ENDPOINTS = [
         example={"text": "  AI: Call Ravi first today. "},
         author="Aravind", source="lead_tasks/ai_reply_clean.py",
     ),
+    # Endpoint(
+    #     path="auth/me",
+    #     name="CurrentUser",
+    #     tag="Auth",
+    #     summary="Get the current authenticated user",
+    #     request={},
+    #     response={"clerk_user_id": serializers.CharField()},
+    #     handler=lambda d: {"clerk_user_id": "dummy_user_id"},
+    #     example={},
+    #     author="Aravind",
+    #     source="api/clerk_auth.py",
+    # ),
     Endpoint(
         path="ai/prompt", name="BuildPrompt", tag="AI",
         summary="Build an AI prompt for a lead",
