@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { to: '/app', label: 'Dashboard', end: true },
   { to: '/app/leads', label: 'Leads' },
   { to: '/app/api', label: 'API reference' },
+  { to: '/app/profile', label: 'Profile' },
 ]
 
 const STATUS_LABEL = { checking: 'Checking API', online: 'API online', offline: 'API offline' }
