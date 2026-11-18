@@ -4,37 +4,37 @@ import uuid
 from django.db import models
 
 
-class ClerkUserProfile(models.Model):
+class UserProfile(models.Model):
+
     id = models.UUIDField(
         primary_key=True,
         default=uuid.uuid4,
-        editable=False
+        editable=False,
     )
 
     clerk_id = models.CharField(
         max_length=255,
-        unique=True
+        unique=True,
     )
 
-    email = models.EmailField()
+    email = models.EmailField(max_length=255)
 
     full_name = models.CharField(
-        max_length=255
+        max_length=255,
+        blank=True,
     )
 
     phone = models.CharField(
         max_length=10,
         null=True,
-        blank=True
+        blank=True,
     )
 
-    created_at = models.DateTimeField(
-        auto_now_add=True
-    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
-    updated_at = models.DateTimeField(
-        auto_now=True
-    )
+    class Meta:
+        db_table = "users"
 
     def __str__(self):
-        return self.clerk_id
+        return self.email
