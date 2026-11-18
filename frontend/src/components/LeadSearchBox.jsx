@@ -1,17 +1,14 @@
 
-import { useState } from "react";
 import "./LeadSearchBox.css";
 
-function LeadSearchBox() {
-  const [query, setQuery] = useState("");
-
+function LeadSearchBox({ query, onSearchChange }) {
   return (
     <div className="lead-search-box">
       <input
         type="text"
         placeholder="Search leads by name or email"
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(event) => onSearchChange(event.target.value)}
       />
 
       {query !== "" && (

@@ -1,51 +1,25 @@
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { useAuth } from '../auth/auth-context.js'
-import { safeRedirectPath } from '../auth/session.js'
-import './LoginPage.css'
 
-// Demo login: one click signs in as "Demo User". No password is asked for,
-// sent or stored. Swap this for the real form once the auth API exists.
-function LoginPage() {
-  const { isAuthenticated, login } = useAuth()
-  const navigate = useNavigate()
-  const location = useLocation()
-  const redirectTo = safeRedirectPath(location.state?.from)
+import { SignIn } from "@clerk/react";
 
-  if (isAuthenticated) {
-    return <Navigate to={redirectTo} replace />
-  }
-
-  const handleLogin = () => {
-    login()
-    navigate(redirectTo, { replace: true })
-  }
-
+export default function LoginPage() {
   return (
     <div className="login-page">
-      <div className="login-page-card">
-        <Link to="/" className="login-page-brand">
-          <span className="login-page-mark" aria-hidden="true">L</span>
-          Lead AI
-        </Link>
+      <div className="login-container">
+        <h2>Welcome Back</h2>
+        <p>Sign in to continue to your account.</p>
 
-        <h1>Welcome back</h1>
-        <p className="login-page-sub">Log in to see your leads and the team&apos;s work.</p>
-
-        <div className="login-page-notice" role="note">
-          <strong>Demo mode</strong>
-          <span>Real sign-in isn&apos;t connected yet. Click below to continue as a demo user.</span>
-        </div>
-
-        <button type="button" className="btn btn-primary btn-lg login-page-button" onClick={handleLogin}>
-          Log in
-        </button>
-
-        <Link to="/" className="login-page-back">
-          ← Back to home
-        </Link>
+        <SignIn
+          routing="hash"
+          fallbackRedirectUrl="/app"
+          appearance={{
+            elements: {
+              card: "shadow-none",
+              headerTitle: "text-xl font-bold",
+              formButtonPrimary: "bg-blue-600 hover:bg-blue-700",
+            },
+          }}
+        />
       </div>
     </div>
-  )
+  );
 }
-
-export default LoginPage
