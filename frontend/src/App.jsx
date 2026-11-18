@@ -5,6 +5,7 @@ import LoadingSpinner from './components/LoadingSpinner.jsx'
 import AppLayout from './layouts/AppLayout.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import LeadsPage from './pages/LeadsPage.jsx'
+import ContactPage from './pages/ContactPage.jsx'
 import LandingPage from './pages/LandingPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
@@ -27,6 +28,7 @@ function App() {
         <Route path="/app" element={<AppLayout />}>
           <Route index element={<DashboardPage />} />
           <Route path="leads" element={<LeadsPage />} />
+          <Route path="contact" element={<ContactPage />} />
           <Route
             path="api"
             element={
