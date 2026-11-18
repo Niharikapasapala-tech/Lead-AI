@@ -1,85 +1,73 @@
 
-import "./CompanyProfileFields.css";
-
-function CompanyProfileFields({ company = {}, onChange }) {
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-
-    if (onChange) {
-      onChange({
-        ...company,
-        [name]: value,
-      });
-    }
-  };
-
-  return (
-    <section className="company-profile">
-      <h3>Company Information</h3>
-
-      <p className="company-profile-description">
-        Enter the details about the lead's company.
-      </p>
-
-      <div className="company-profile-fields">
-        <div className="company-profile-field">
-          <label htmlFor="companyName">Company Name</label>
-          <input
-            id="companyName"
-            name="companyName"
-            type="text"
-            placeholder="Enter company name"
-            value={company.companyName || ""}
-            onChange={handleChange}
-          />
-        </div>
-
-        <div className="company-profile-field">
-          <label htmlFor="companyLocation">Company Location</label>
-          <input
-            id="companyLocation"
-            name="companyLocation"
-            type="text"
-            placeholder="Enter company location"
-            value={company.companyLocation || ""}
-            onChange={handleChange}
-          />
-        </div>
-
-        <div className="company-profile-field">
-          <label htmlFor="companySize">Company Size</label>
-          <select
-            id="companySize"
-            name="companySize"
-            value={company.companySize || ""}
-            onChange={handleChange}
-          >
-            <option value="">Select company size</option>
-            <option value="1-10">1–10 employees</option>
-            <option value="11-50">11–50 employees</option>
-            <option value="51-200">51–200 employees</option>
-            <option value="201-500">201–500 employees</option>
-            <option value="501-1000">501–1000 employees</option>
-            <option value="1000+">1000+ employees</option>
-          </select>
-        </div>
-
-        <div className="company-profile-field">
-          <label htmlFor="companyDescription">
-            Company Description
-          </label>
-          <textarea
-            id="companyDescription"
-            name="companyDescription"
-            placeholder="Describe the company..."
-            rows={4}
-            value={company.companyDescription || ""}
-            onChange={handleChange}
-          />
-        </div>
-      </div>
-    </section>
-  );
+.company-profile {
+  width: 100%;
+  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  font-family: Inter, system-ui, sans-serif;
 }
 
-export default CompanyProfileFields;
+.company-profile h3 {
+  margin: 0 0 8px;
+  color: #111827;
+  font-size: 20px;
+}
+
+.company-profile-description {
+  margin: 0 0 24px;
+  color: #6b7280;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.company-profile-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.company-profile-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.company-profile-field label {
+  color: #374151;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.company-profile-field input,
+.company-profile-field select,
+.company-profile-field textarea {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #111827;
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.company-profile-field input:focus,
+.company-profile-field select:focus,
+.company-profile-field textarea:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.company-profile-field textarea {
+  resize: vertical;
+  min-height: 100px;
+}
+
+@media (max-width: 480px) {
+  .company-profile {
+    padding: 18px;
+  }
+}

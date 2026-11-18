@@ -1,4 +1,6 @@
 
+import "./CompanyProfileFields.css";
+
 function CompanyProfileFields({ company = {}, onChange }) {
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -12,6 +14,7 @@ function CompanyProfileFields({ company = {}, onChange }) {
   return (
     <section className="company-profile">
       <h3>Company Information</h3>
+
       <p className="company-profile-description">
         Enter the details about the lead's company.
       </p>
@@ -60,12 +63,14 @@ function CompanyProfileFields({ company = {}, onChange }) {
         </div>
 
         <div className="company-profile-field">
-          <label htmlFor="companyDescription">Company Description</label>
+          <label htmlFor="companyDescription">
+            Company Description
+          </label>
           <textarea
             id="companyDescription"
             name="companyDescription"
             placeholder="Describe the company..."
-            rows="4"
+            rows={4}
             value={company.companyDescription || ""}
             onChange={handleChange}
           />
