@@ -33,11 +33,15 @@ ALLOWED_HOSTS = ['*']
 # Clerk Configuration
 CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY")
 
-CLERK_JWT_KEY = os.getenv("CLERK_JWT_KEY")
+# PEM keys in .env are usually stored on one line with a literal "\n"
+CLERK_JWT_KEY = os.getenv("CLERK_JWT_KEY", "").replace("\\n", "\n")
 
-CLERK_AUTHORIZED_PARTIES = os.getenv(
-    "CLERK_AUTHORIZED_PARTIES", "[]"
-)
+# Comma-separated list, e.g. "http://localhost:5173,https://app.example.com"
+CLERK_AUTHORIZED_PARTIES = [
+    origin.strip()
+    for origin in os.getenv("CLERK_AUTHORIZED_PARTIES", "").split(",")
+    if origin.strip()
+]
 
 
 # Application definition

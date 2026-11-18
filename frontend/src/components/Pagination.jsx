@@ -1,14 +1,12 @@
 
-import { useState } from 'react'
 import './Pagination.css'
 
-function Pagination({ totalPages }) {
-  const [page, setPage] = useState(1)
-
+function Pagination({ page, totalPages, onPageChange }) {
   return (
     <div className="pagination">
       <button
-        onClick={() => setPage(page - 1)}
+        type="button"
+        onClick={() => onPageChange(page - 1)}
         disabled={page === 1}
       >
         Prev
@@ -19,7 +17,8 @@ function Pagination({ totalPages }) {
       </span>
 
       <button
-        onClick={() => setPage(page + 1)}
+        type="button"
+        onClick={() => onPageChange(page + 1)}
         disabled={page === totalPages}
       >
         Next

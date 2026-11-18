@@ -22,6 +22,11 @@ class ClerkUser:
     is_anonymous: bool = False
     is_active: bool = True
 
+    @property
+    def pk(self):
+        # DRF's UserRateThrottle keys on request.user.pk
+        return self.id
+
     def __str__(self):
         return self.id
 
@@ -38,7 +43,6 @@ class ClerkAuthentication(BaseAuthentication):
                 accepts_token=["session_token"],
             ),
         )
-
 
         if not state.is_signed_in:
 
