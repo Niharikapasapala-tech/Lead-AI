@@ -1,6 +1,13 @@
-import { ClerkProvider, useAuth as useClerkAuth, useUser } from '@clerk/react'
-import { useCallback, useMemo } from 'react'
+import {
+  ClerkProvider,
+  useAuth as useClerkAuth,
+  useUser,
+} from '@clerk/react'
+
+import { useCallback, useLayoutEffect, useMemo } from 'react'
+
 import { AuthContext } from './auth-context.js'
+import { configureApiAuth } from '../api/apiClient.js'
 
 const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 
@@ -14,9 +21,24 @@ const missingConfiguration = {
 }
 
 function ClerkAuthProvider({ children }) {
-  const { user: clerkUser, isLoaded: userLoaded, isSignedIn } = useUser()
-  const { getToken: clerkGetToken, signOut, isLoaded: authLoaded } = useClerkAuth()
+  const {
+    user: clerkUser,
+    isLoaded: userLoaded,
+    isSignedIn,
+  } = useUser()
 
+  const {
+    getToken: clerkGetToken,
+    signOut,
+    isLoaded: authLoaded,
+  } = useClerkAuth()
+
+  // Register Clerk's token getter for the Axios request interceptor.
+  useLayoutEffect(() => {
+    configureApiAuth(clerkGetToken)
+  }, [clerkGetToken])
+
+  // Convert Clerk user into the application's user structure.
   const user = useMemo(() => {
     if (!clerkUser) return null
 
@@ -31,8 +53,15 @@ function ClerkAuthProvider({ children }) {
       imageUrl: clerkUser.imageUrl,
     }
   }, [clerkUser])
+
+  // Logout.
   const logout = useCallback(() => signOut(), [signOut])
-  const getToken = useCallback((options) => clerkGetToken(options), [clerkGetToken])
+
+  // Expose Clerk's token getter through AuthContext.
+  const getToken = useCallback(
+    (options) => clerkGetToken(options),
+    [clerkGetToken],
+  )
 
   const value = useMemo(
     () => ({
@@ -43,20 +72,40 @@ function ClerkAuthProvider({ children }) {
       logout,
       getToken,
     }),
-    [user, isSignedIn, userLoaded, authLoaded, logout, getToken],
+    [
+      user,
+      isSignedIn,
+      userLoaded,
+      authLoaded,
+      logout,
+      getToken,
+    ],
   )
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+    </AuthContext.Provider>
+  )
 }
 
 function AuthProvider({ children }) {
   if (!publishableKey) {
-    return <AuthContext.Provider value={missingConfiguration}>{children}</AuthContext.Provider>
+    return (
+      <AuthContext.Provider value={missingConfiguration}>
+        {children}
+      </AuthContext.Provider>
+    )
   }
 
   return (
-    <ClerkProvider publishableKey={publishableKey} signInUrl="/login">
-      <ClerkAuthProvider>{children}</ClerkAuthProvider>
+    <ClerkProvider
+      publishableKey={publishableKey}
+      signInUrl="/login"
+    >
+      <ClerkAuthProvider>
+        {children}
+      </ClerkAuthProvider>
     </ClerkProvider>
   )
 }
