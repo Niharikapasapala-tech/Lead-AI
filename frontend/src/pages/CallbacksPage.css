@@ -234,3 +234,85 @@
     min-width: 0;
   }
 }
+
+
+/* Callback form and button */
+
+.callback-history-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 24px 0 20px;
+}
+
+.callback-history-heading h3 {
+  margin: 0;
+}
+
+.add-callback-button,
+.save-callback-button {
+  padding: 11px 18px;
+  background: #2563eb;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add-callback-button:hover,
+.save-callback-button:hover {
+  background: #1d4ed8;
+}
+
+.callback-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  margin-bottom: 24px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.callback-form h3 {
+  margin: 0 0 10px;
+}
+
+.callback-form label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.callback-form input,
+.callback-form textarea,
+.callback-form select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #fff;
+  font: inherit;
+}
+
+.callback-form input:focus,
+.callback-form textarea:focus,
+.callback-form select:focus {
+  outline: 2px solid #93c5fd;
+  border-color: #2563eb;
+}
+
+.callback-form input:disabled {
+  background: #e2e8f0;
+  color: #64748b;
+}
+
+.save-callback-button {
+  align-self: flex-start;
+  margin-top: 10px;
+}
