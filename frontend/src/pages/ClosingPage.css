@@ -33,15 +33,16 @@
 
 .closing-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(autofit, minmax(420px, 1fr));
   gap: 18px;
 }
 
 .closing-card {
-  padding: 20px;
+  padding: 24px;
   background: #fff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
 }
 
 .closing-card-header {
@@ -83,15 +84,19 @@
   color: #475569;
   line-height: 1.5;
   overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 8px;
 }
 
 .closing-followup {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 15px;
+  padding: 18px;
   background: #f0fdf4;
   border-radius: 9px;
+  border: 1px solid #bbf7d0;
 }
 
 .closing-followup span {
@@ -101,6 +106,7 @@
 
 .closing-followup strong {
   color: #166534;
+  font-size: 18px;
 }
 
 @media (max-width: 750px) {

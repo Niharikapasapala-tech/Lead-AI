@@ -12,7 +12,7 @@ function ClosingPage() {
         </div>
 
         <span className="closing-count">
-          {closingCustomers.length} Completed Deals
+            {closingCustomers.length} Completed {closingCustomers.length === 1 ? 'Deal' : 'Deals'}
         </span>
       </div>
 

@@ -52,6 +52,7 @@
 
 .callback-customer {
   width: 100%;
+  min-height: 84px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -85,6 +86,7 @@
 .callback-avatar.large {
   width: 48px;
   height: 48px;
+  min-width: 48px;
 }
 
 .callback-customer-info {
@@ -97,7 +99,7 @@
 .callback-customer-info span,
 .callback-customer-info small {
   color: #64748b;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .callbacks-conversation {
@@ -124,15 +126,15 @@
 
 .conversation-status {
   margin-left: auto;
-  padding: 7px 12px;
+  padding: 8px 16px;
   border-radius: 20px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .conversation-status.ongoing {
-  background: #fef3c7;
-  color: #b45309;
+    background: #fde68a;
+     color: #92400e;
 }
 
 .conversation-status.completed {
@@ -154,6 +156,9 @@
   padding: 16px;
   background: #f8fafc;
   border-radius: 9px;
+  justify-content: center;
+  align-items: center; 
+  text-align: center; 
 }
 
 .conversation-summary strong {
@@ -178,7 +183,7 @@
 
 .conversation-item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 14px;
 }
 
