@@ -13,7 +13,6 @@ router.register(
     basename="leads",
 )
 
-
 urlpatterns = [
     path("", include(router.urls)),
     path(

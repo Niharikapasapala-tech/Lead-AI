@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from rest_framework import status as http_status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import APIException
 from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
@@ -26,9 +27,51 @@ from .services import (
 # --------------------------------------------------
 
 class LeadPagination(PageNumberPagination):
+
     page_size = 10
     page_size_query_param = "page_size"
     max_page_size = 50
+
+    def get_page_size(self, request):
+
+        page_size = request.query_params.get("page_size")
+
+        if page_size is None:
+            return self.page_size
+
+        try:
+            page_size = int(page_size)
+        except (ValueError, TypeError):
+            return self.page_size
+
+        if page_size in [10, 25, 50]:
+            return page_size
+
+        return self.page_size
+
+
+# --------------------------------------------------
+# Duplicate email exception
+# --------------------------------------------------
+
+class DuplicateLeadEmail(APIException):
+
+    status_code = http_status.HTTP_409_CONFLICT
+    default_detail = "A lead with this email already exists."
+    default_code = "duplicate_email"
+
+
+# --------------------------------------------------
+# Allowed status transitions
+# --------------------------------------------------
+
+STATUS_TRANSITIONS = {
+    "New": ["Contacted"],
+    "Contacted": ["Qualified", "Lost"],
+    "Qualified": ["Won", "Lost"],
+    "Won": [],
+    "Lost": [],
+}
 
 
 # --------------------------------------------------
@@ -50,25 +93,34 @@ class LeadViewSet(viewsets.ModelViewSet):
         OrderingFilter,
     ]
 
+    # Search fields from the API guide
     search_fields = [
         "name",
         "email",
         "phone",
         "company",
-        "city",
-        "source",
     ]
 
+    # Only allowed ordering fields from the guide
     ordering_fields = [
+        "score",
         "name",
         "created_at",
-        "updated_at",
-        "budget",
-        "score",
-        "follow_up_date",
     ]
 
     ordering = ["-created_at"]
+
+    # ----------------------------------------------
+    # Get existing UserProfile
+    # ----------------------------------------------
+
+    def get_owner_profile(self):
+
+        from api.models import UserProfile
+
+        return UserProfile.objects.get(
+            clerk_id=self.request.user.id
+        )
 
     # ----------------------------------------------
     # Get only the logged-in user's leads
@@ -80,85 +132,89 @@ class LeadViewSet(viewsets.ModelViewSet):
             owner__clerk_id=self.request.user.id
         )
 
+        category = self.request.query_params.get("category")
         status_filter = self.request.query_params.get("status")
-        category_filter = self.request.query_params.get("category")
-        source_filter = self.request.query_params.get("source")
-        city_filter = self.request.query_params.get("city")
+
+        if category:
+            qs = qs.filter(category=category)
 
         if status_filter:
             qs = qs.filter(status=status_filter)
-
-        if category_filter:
-            qs = qs.filter(category=category_filter)
-
-        if source_filter:
-            qs = qs.filter(source__iexact=source_filter)
-
-        if city_filter:
-            qs = qs.filter(city__iexact=city_filter)
 
         return qs
 
     # ----------------------------------------------
     # Create lead
+    # POST /api/v1/leads/
     # ----------------------------------------------
 
     def perform_create(self, serializer):
 
+        owner = self.get_owner_profile()
         data = serializer.validated_data
+
+        email = data.get("email")
+
+        # Check duplicate email for this user
+        if email and Lead.objects.filter(
+            owner=owner,
+            email__iexact=email,
+        ).exists():
+
+            raise DuplicateLeadEmail()
 
         score, category = score_and_category(data)
 
         serializer.save(
-            owner_id=self.get_owner_id(),
+            owner=owner,
             lead_code=next_lead_code(),
             score=score,
             category=category,
         )
 
-    def get_owner_id(self):
-        """
-        Resolve the existing UserProfile using the Clerk ID.
-        """
-
-        from api.models import UserProfile
-
-        profile = UserProfile.objects.get(
-            clerk_id=self.request.user.id
-        )
-
-        return profile.pk
-
     # ----------------------------------------------
-    # Update lead and recalculate score/category
+    # Update lead
+    # PATCH /api/v1/leads/{id}/
     # ----------------------------------------------
 
     def perform_update(self, serializer):
 
+        changed_fields = set(serializer.validated_data.keys())
+
         lead = serializer.save()
 
-        lead_data = {
-            "name": lead.name,
-            "email": lead.email,
-            "phone": lead.phone,
-            "company": lead.company,
-            "source": lead.source,
-            "city": lead.city,
-            "budget": lead.budget,
+        # Recalculate only when relevant fields change
+        fields_to_recalculate = {
+            "email",
+            "phone",
+            "budget",
+            "source",
         }
 
-        score, category = score_and_category(lead_data)
+        if changed_fields.intersection(fields_to_recalculate):
 
-        lead.score = score
-        lead.category = category
+            lead_data = {
+                "name": lead.name,
+                "email": lead.email,
+                "phone": lead.phone,
+                "company": lead.company,
+                "source": lead.source,
+                "city": lead.city,
+                "budget": lead.budget,
+            }
 
-        lead.save(
-            update_fields=[
-                "score",
-                "category",
-                "updated_at",
-            ]
-        )
+            score, category = score_and_category(lead_data)
+
+            lead.score = score
+            lead.category = category
+
+            lead.save(
+                update_fields=[
+                    "score",
+                    "category",
+                    "updated_at",
+                ]
+            )
 
     # ----------------------------------------------
     # Change lead status
@@ -173,6 +229,7 @@ class LeadViewSet(viewsets.ModelViewSet):
         new_status = request.data.get("status")
 
         if not new_status:
+
             return Response(
                 {"detail": "Status is required."},
                 status=http_status.HTTP_400_BAD_REQUEST,
@@ -185,7 +242,10 @@ class LeadViewSet(viewsets.ModelViewSet):
                     "detail": (
                         f"Cannot move from {lead.status} "
                         f"to {new_status}."
-                    )
+                    ),
+                    "next_options": STATUS_TRANSITIONS.get(
+                        lead.status, []
+                    ),
                 },
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
@@ -228,11 +288,18 @@ class LeadViewSet(viewsets.ModelViewSet):
             else 0
         )
 
-        by_source = list(
+        # Aggregate in the database
+        source_counts = (
             qs.values("source")
             .annotate(count=Count("id"))
             .order_by("source")
         )
+
+        # Guide requires a JSON object, not a list
+        by_source = {
+            item["source"] or "Unknown": item["count"]
+            for item in source_counts
+        }
 
         return Response({
             "total": total,

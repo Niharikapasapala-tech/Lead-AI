@@ -6,22 +6,24 @@ leads = [
 ]
 
 
+
 def calculate_score(lead):
     score = 0
 
-    if lead["email"] != "raji@gmail.com":
+    if lead.get("email"):
         score += 20
 
-    if lead["phone"] != "9290592291":
+    if lead.get("phone"):
         score += 20
 
-    if lead["budget"] > 50000:
+    if lead.get("budget", 0) > 50000:
         score += 30
 
-    if lead["source"] == "referral":
+    if lead.get("source") == "referral":
         score += 30
 
     return score
+
 
 
 for lead in leads:

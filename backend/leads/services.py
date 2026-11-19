@@ -1,72 +1,70 @@
 
-from django.db.models import Max
+from datetime import date
 
 from .models import Lead
-
-
-def next_lead_code():
-
-    last_code = (
-        Lead.objects
-        .aggregate(max_code=Max("lead_code"))
-        ["max_code"]
-    )
-
-    if not last_code:
-        next_number = 1
-    else:
-        next_number = int(last_code.split("-")[1]) + 1
-
-    return f"LEAD-{next_number:04d}"
+from api import task_loader
 
 
 def score_and_category(data):
+    """
+    Use the team's scoring and category tasks.
+    """
 
-    # Temporary scoring example.
-    # Replace with your actual lead_score and lead_category tasks.
+    lead_data = {
+        "name": data.get("name", ""),
+        "email": data.get("email", ""),
+        "phone": data.get("phone", ""),
+        "budget": data.get("budget") or 0,
+        "source": data.get("source", ""),
+    }
 
-    score = 0
+    score = task_loader.lead_score.calculate_score(lead_data)
 
-    if data.get("name"):
-        score += 10
-
-    if data.get("email"):
-        score += 20
-
-    if data.get("phone"):
-        score += 20
-
-    if data.get("company"):
-        score += 10
-
-    if data.get("budget"):
-        score += 20
-
-    if data.get("source"):
-        score += 10
-
-    score = min(score, 100)
-
-    if score >= 70:
-        category = Lead.Category.HOT
-    elif score >= 40:
-        category = Lead.Category.WARM
-    else:
-        category = Lead.Category.COLD
+    category = task_loader.lead_category.classify_lead(score)
 
     return score, category
 
 
 def can_move(current_status, new_status):
+    """
+    Use the team's status flow task.
+    """
 
-    allowed_transitions = {
-        "New": ["Contacted"],
-        "Contacted": ["Qualified", "Lost"],
-        "Qualified": ["Won", "Lost"],
-        "Won": [],
-        "Lost": [],
-    }
-
-    return new_status in allowed_transitions.get(
-        current_status, []
+    return task_loader.lead_status_flow.can_move(
+        current_status,
+        new_status,
     )
+
+
+def normalize_city(city):
+    """
+    Normalize city using the team's task.
+    """
+
+    if not city:
+        return ""
+
+    return task_loader.lead_city_normalize.normalize_city(city)
+
+
+def get_default_followup_date(category):
+    """
+    Calculate follow-up date based on lead category.
+    """
+
+    return task_loader.lead_followup_date.get_followup_date(
+        category,
+        date.today(),
+    )
+
+
+def next_lead_code():
+    """
+    Generate the next lead ID using the team's ID generator.
+    """
+
+    existing_ids = list(
+        Lead.objects.values_list("lead_code", flat=True)
+    )
+
+    return task_loader.lead_id_generator.next_lead_id(existing_ids)
