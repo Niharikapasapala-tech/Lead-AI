@@ -10,11 +10,16 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
+import json
 from pathlib import Path
+from dotenv import load_dotenv
 
-# Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+ENV_FILE = BASE_DIR/ ".env"
+
+load_dotenv(ENV_FILE)
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
@@ -26,6 +31,19 @@ SECRET_KEY = 'django-insecure-(7wlqyw&d@)p&63^a#6mg8ngoizwa_=%5y)b&m+k5$nw8-!@2b
 DEBUG = True
 
 ALLOWED_HOSTS = ['*']
+
+# Clerk Configuration
+CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY")
+
+# PEM keys in .env are usually stored on one line with a literal "\n"
+CLERK_JWT_KEY = os.getenv("CLERK_JWT_KEY", "").replace("\\n", "\n")
+
+# Comma-separated list, e.g. "http://localhost:5173,https://app.example.com"
+CLERK_AUTHORIZED_PARTIES = [
+    origin.strip()
+    for origin in os.getenv("CLERK_AUTHORIZED_PARTIES", "").split(",")
+    if origin.strip()
+]
 
 
 # Application definition
@@ -77,10 +95,25 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
+# DATABASES = {
+#     'default': {
+#         'ENGINE': 'django.db.backends.sqlite3',
+#         'NAME': BASE_DIR / 'db.sqlite3',
+#     }
+# }
+
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+    "default": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.getenv("DATABASE_NAME"),
+        "USER": os.getenv("DATABASE_USER"),
+        "PASSWORD": os.getenv("DATABASE_PASSWORD"),
+        "HOST": os.getenv("DATABASE_HOST"),
+        "PORT": os.getenv("DATABASE_PORT", "5432"),
+        "CONN_MAX_AGE": 60,
+        "OPTIONS": {
+            "sslmode": "require",
+        },
     }
 }
 
@@ -131,14 +164,19 @@ CORS_ALLOWED_ORIGINS = ['http://localhost:5173', 'http://localhost:5174']
 
 # Django REST Framework Settings
 REST_FRAMEWORK = {
-    'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
-    'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "api.clerk_auth.ClerkAuthentication",
     ],
-    # Basic abuse protection for the open task endpoints.
-    'DEFAULT_THROTTLE_RATES': {
-        'anon': '120/minute',
-        'user': '600/minute',
+
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
+
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "120/minute",
+        "user": "600/minute",
     },
 }
 

@@ -1,17 +1,30 @@
-import './AppHeader.css';
 
-function AppHeader() {
+import { useClerk, useUser } from "@clerk/react"
+import UserAvatar from "./UserAvatar";
+
+export default function AppHeader() {
+  const { signOut } = useClerk();
+  const { isLoaded, isSignedIn } = useUser();
+
+  const handleSignOut = async () => {
+    await signOut({
+      redirectUrl: "/",
+    });
+  };
+
   return (
     <header className="app-header">
-      <h2 className="app-header-logo">Lead AI</h2>
+      <h2>My Application</h2>
 
-      <nav className="app-header-nav">
-        <a href="#">Dashboard</a>
-        <a href="#">Leads</a>
-        <a href="#">Reports</a>
-      </nav>
+      {isLoaded && isSignedIn && (
+        <div className="header-user">
+          <UserAvatar />
+
+          <button onClick={handleSignOut}>
+            Sign out
+          </button>
+        </div>
+      )}
     </header>
   );
 }
-
-export default AppHeader;

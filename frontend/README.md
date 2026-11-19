@@ -1,3 +1,14 @@
+# Clerk authentication
+
+Create a Clerk application and add its publishable key to `frontend/.env.local`:
+
+```env
+VITE_CLERK_PUBLISHABLE_KEY=pk_test_your_publishable_key
+```
+
+Restart the Vite dev server after setting the key. Without it, the app displays a
+configuration message instead of attempting authentication.
+
 # React + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.

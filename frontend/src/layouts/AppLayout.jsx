@@ -89,20 +89,9 @@ function AppLayout() {
           <Breadcrumbs items={crumbsFor(pathname)} />
 
           <div className="shell-user">
-            <UserAvatar
-              name={user?.name ?? 'Demo User'}
-              size={32}
-            />
-
-            <span className="shell-user-name">
-              {user?.name ?? 'Demo User'}
-            </span>
-
-            <button
-              type="button"
-              className="btn btn-ghost shell-logout"
-              onClick={handleLogout}
-            >
+            <UserAvatar name={user?.name ?? 'Account'} size={32} />
+            <span className="shell-user-name">{user?.name}</span>
+            <button type="button" className="btn btn-ghost shell-logout" onClick={handleLogout}>
               Log out
             </button>
           </div>

@@ -1,10 +1,13 @@
 
 import { Suspense, lazy } from 'react'
 import { Route, Routes } from 'react-router-dom'
+
 import RequireAuth from './auth/RequireAuth.jsx'
 import LoadingSpinner from './components/LoadingSpinner.jsx'
 import AppLayout from './layouts/AppLayout.jsx'
-import DashboardPage from './pages/DashboardPage.jsx'
+
+import DashboardContainer from './features/dashboard/DashboardContainer.jsx'
+
 import LeadsPage from './pages/LeadsPage.jsx'
 import ContactPage from './pages/ContactPage.jsx'
 import ValidationPage from './pages/ValidationPage.jsx'
@@ -17,12 +20,15 @@ const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage.jsx'))
 function App() {
   return (
     <Routes>
+      {/* Public routes */}
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
 
+      {/* Protected routes */}
       <Route element={<RequireAuth />}>
         <Route path="/app" element={<AppLayout />}>
-          <Route index element={<DashboardPage />} />
+          <Route index element={<DashboardContainer />} />
+
           <Route path="leads" element={<LeadsPage />} />
           <Route path="contact" element={<ContactPage />} />
           <Route path="contact/:leadId" element={<ContactPage />} />
@@ -31,7 +37,11 @@ function App() {
           <Route
             path="api"
             element={
-              <Suspense fallback={<LoadingSpinner message="Loading API reference..." />}>
+              <Suspense
+                fallback={
+                  <LoadingSpinner message="Loading API reference..." />
+                }
+              >
                 <ApiDocsPage />
               </Suspense>
             }
@@ -39,6 +49,7 @@ function App() {
         </Route>
       </Route>
 
+      {/* Fallback */}
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )
