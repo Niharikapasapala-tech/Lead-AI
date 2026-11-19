@@ -1,0 +1,77 @@
+
+from django.db import models
+
+
+class Status(models.TextChoices):
+    NEW = "New"
+    CONTACTED = "Contacted"
+    QUALIFIED = "Qualified"
+    WON = "Won"
+    LOST = "Lost"
+
+
+class Category(models.TextChoices):
+    HOT = "Hot"
+    WARM = "Warm"
+    COLD = "Cold"
+
+
+class Lead(models.Model):
+
+    lead_code = models.CharField(
+        max_length=14,
+        unique=True
+    )
+
+    owner = models.ForeignKey(
+        "api.UserProfile",
+        on_delete=models.CASCADE,
+        related_name="leads"
+    )
+
+    name = models.CharField(max_length=200)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=15, blank=True)
+    company = models.CharField(max_length=200, blank=True)
+    source = models.CharField(max_length=100, blank=True)
+    city = models.CharField(max_length=100, blank=True)
+
+    budget = models.PositiveBigIntegerField(
+        null=True,
+        blank=True
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.NEW
+    )
+
+    score = models.PositiveSmallIntegerField(default=0)
+
+    category = models.CharField(
+        max_length=10,
+        choices=Category.choices,
+        default=Category.COLD
+    )
+
+    tags = models.JSONField(
+        default=list,
+        blank=True
+    )
+
+    note = models.TextField(blank=True)
+
+    follow_up_date = models.DateField(
+        null=True,
+        blank=True
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.lead_code} - {self.name}"
