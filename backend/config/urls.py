@@ -33,7 +33,8 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/status/', sample_api, name='api_status'),
     path('api/v1/', include('api.urls')),
-    
+        
+    path("api/v1/", include("leads.urls")),
     
 
     # OpenAPI 3 Schema & Swagger UI
