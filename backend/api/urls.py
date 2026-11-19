@@ -1,7 +1,11 @@
+
 from django.urls import path, include
 
 from .endpoints import ENDPOINTS
 from .views import HealthView, MeAPIView, build_view
+
+from leads.views import FollowUpListAPIView
+
 
 app_name = "api"
 
@@ -22,5 +26,11 @@ urlpatterns = [
     path(
         "leads/",
         include("leads.urls", namespace="leads")
+    ),
+
+    path(
+        "follow-ups/",
+        FollowUpListAPIView.as_view(),
+        name="follow-ups"
     ),
 ]
