@@ -1,3 +1,4 @@
+
 function Profile({
   user,
   profile,
@@ -20,6 +21,11 @@ function Profile({
     )
   }
 
+  const handlePhoneChange = (event) => {
+    const numericValue = event.target.value.replace(/\D/g, '').slice(0, 10)
+    onPhoneChange(numericValue)
+  }
+
   return (
     <section
       className="dash-panel profile-card"
@@ -38,9 +44,7 @@ function Profile({
 
         <div>
           <h3>{profile?.full_name || user?.name || 'User'}</h3>
-
           <p>{user?.email || 'No email available'}</p>
-
           <p>
             <strong>User ID:</strong> {user?.id}
           </p>
@@ -67,8 +71,13 @@ function Profile({
         <input
           id="profile-phone"
           type="tel"
+          inputMode="numeric"
+          pattern="[0-9]{10}"
+          maxLength={10}
+          minLength={10}
           value={phone}
-          onChange={(event) => onPhoneChange(event.target.value)}
+          onChange={handlePhoneChange}
+          placeholder="Enter 10-digit phone number"
           required
         />
 
