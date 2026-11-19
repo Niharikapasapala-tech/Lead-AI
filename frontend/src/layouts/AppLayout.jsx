@@ -16,6 +16,8 @@ const NAV_ITEMS = [
   { to: '/app', label: 'Dashboard', end: true },
   { to: '/app/leads', label: 'Leads' },
   { to: '/app/contact', label: 'Contact' },
+  { to: '/app/callbacks', label: 'Callbacks / Loopbacks' },
+  { to: '/app/closing', label: 'Closing' },
   { to: '/app/api', label: 'API reference' },
 ]
 

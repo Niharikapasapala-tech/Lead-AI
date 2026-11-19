@@ -1,0 +1,110 @@
+
+.closing-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.closing-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.closing-header h1 {
+  margin: 0 0 6px;
+  font-size: 26px;
+}
+
+.closing-header p {
+  margin: 0;
+  color: #64748b;
+}
+
+.closing-count {
+  padding: 9px 15px;
+  background: #dcfce7;
+  color: #15803d;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.closing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.closing-card {
+  padding: 20px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.closing-card-header {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.closing-avatar {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  background: #2563eb;
+  color: white;
+  border-radius: 50%;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.closing-card-header h2 {
+  margin: 0 0 5px;
+  font-size: 18px;
+}
+
+.closing-card-header span {
+  color: #15803d;
+  font-size: 13px;
+}
+
+.closing-details {
+  padding: 12px 0;
+}
+
+.closing-details p {
+  margin: 12px 0;
+  color: #475569;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.closing-followup {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 15px;
+  background: #f0fdf4;
+  border-radius: 9px;
+}
+
+.closing-followup span {
+  color: #15803d;
+  font-size: 13px;
+}
+
+.closing-followup strong {
+  color: #166534;
+}
+
+@media (max-width: 750px) {
+  .closing-grid {
+    grid-template-columns: 1fr;
+  }
+}
