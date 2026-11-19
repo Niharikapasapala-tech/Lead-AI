@@ -17,6 +17,7 @@ const NAV_ITEMS = [
   { to: '/app/leads', label: 'Leads' },
   { to: '/app/contact', label: 'Contact' },
   { to: '/app/api', label: 'API reference' },
+  { to: '/app/profile', label: 'Profile' },
 ]
 
 const STATUS_LABEL = {

@@ -1,7 +1,7 @@
 
 import { useUser } from "@clerk/react";
 
-export default function UserAvatar() {
+export default function UserAvatar({ size = 32 }) {
   const { isLoaded, isSignedIn, user } = useUser();
 
   if (!isLoaded) {
@@ -18,13 +18,12 @@ export default function UserAvatar() {
         src={user.imageUrl}
         alt="User profile"
         className="avatar-image"
+        width={size}
+  height={size}
+  style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover' }}
       />
 
-      <span>
-        {user.fullName ||
-          user.username ||
-          user.primaryEmailAddress?.emailAddress}
-      </span>
+      
     </div>
   );
 }
