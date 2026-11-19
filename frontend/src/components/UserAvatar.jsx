@@ -1,4 +1,4 @@
-
+import './UserAvatar.css'
 import { useUser } from "@clerk/react";
 
 export default function UserAvatar() {
