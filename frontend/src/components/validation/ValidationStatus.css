@@ -1,0 +1,58 @@
+
+.validation-status {
+  width: 100%;
+  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.validation-status h3 {
+  margin: 0 0 8px;
+  color: #111827;
+  font-size: 20px;
+}
+
+.validation-status-description {
+  margin: 0 0 24px;
+  color: #6b7280;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.validation-status-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.validation-status-field label {
+  color: #374151;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.validation-status-field select {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #111827;
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.validation-status-field select:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+@media (max-width: 480px) {
+  .validation-status {
+    padding: 18px;
+  }
+}

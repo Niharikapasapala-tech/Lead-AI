@@ -1,3 +1,4 @@
+
 import { Suspense, lazy } from 'react'
 import { Route, Routes } from 'react-router-dom'
 
@@ -8,12 +9,13 @@ import AppLayout from './layouts/AppLayout.jsx'
 import DashboardContainer from './features/dashboard/DashboardContainer.jsx'
 
 import LeadsPage from './pages/LeadsPage.jsx'
+import ContactPage from './pages/ContactPage.jsx'
+import ValidationPage from './pages/ValidationPage.jsx'
 import LandingPage from './pages/LandingPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import ProfilePage from './pages/ProfilePage.jsx';
 
-// Swagger UI is large, so it is only downloaded when the API page is opened.
 const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage.jsx'))
 
 function App() {
@@ -29,6 +31,9 @@ function App() {
           <Route index element={<DashboardContainer />} />
 
           <Route path="leads" element={<LeadsPage />} />
+          <Route path="contact" element={<ContactPage />} />
+          <Route path="contact/:leadId" element={<ContactPage />} />
+          <Route path="validation/:leadId" element={<ValidationPage />} />
           <Route path="profile" element={<ProfilePage />} />
 
           <Route

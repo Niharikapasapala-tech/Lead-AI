@@ -1,0 +1,11 @@
+k.cmf { background: #fff; border: 1px solid #c7d2fe; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.cmf__title { margin: 0; font-size: 1.05rem; }
+.cmf__field { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: #374151; }
+.cmf__field input, .cmf__field select { padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.95rem; }
+.cmf__field input:focus, .cmf__field select:focus { outline: 2px solid #a5b4fc; border-color: #6366f1; }
+.cmf__error { margin: 0; color: #b91c1c; font-size: 0.85rem; }
+.cmf__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.cmf__btn { border: 1px solid #d1d5db; background: #fff; border-radius: 6px; padding: 7px 14px; font-size: 0.9rem; cursor: pointer; }
+.cmf__btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.cmf__btn--primary { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+.cmf__btn--primary:hover:not(:disabled) { background: #4338ca; }
