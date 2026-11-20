@@ -15,6 +15,7 @@ import {
 import './CallbacksPage.css'
 
 function CallbacksPage() {
+  const [successMessage, setSuccessMessage] = useState('')
   const [customers, setCustomers] = useState(
     initialCallbackCustomers.map((customer) => ({
       ...customer,
@@ -131,6 +132,7 @@ function CallbacksPage() {
     })
 
     setShowForm(false)
+    setSuccessMessage('Callback added successfully!')
   }
 
   async function handleAddCallback(event) {
@@ -254,7 +256,11 @@ function CallbacksPage() {
           {customers.length} Customers
         </span>
       </div>
-
+{successMessage && (
+  <div className="callback-success-message">
+    {successMessage}
+  </div>
+)}
       {error && (
         <div className="callback-error" role="alert">
           {error}

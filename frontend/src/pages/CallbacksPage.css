@@ -316,3 +316,13 @@
   align-self: flex-start;
   margin-top: 10px;
 }
+.callback-success-message {
+  padding: 13px 16px;
+  margin-bottom: 15px;
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 14px;
+}
