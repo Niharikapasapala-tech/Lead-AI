@@ -1,94 +1,92 @@
 
 import { useEffect, useState } from 'react'
-
-import { callbackCustomers as initialCallbackCustomers } from '../data/flowData'
-
-import {
-  getCallbacks,
-  addCallback,
-} from '../api/callbacksService'
-
-import {
-  addClosingDeal,
-} from '../api/closingService'
-
+import { listLeads } from '../api/leadsService.js'
 import './CallbacksPage.css'
 
-function CallbacksPage() {
-  const [successMessage, setSuccessMessage] = useState('')
-  const [customers, setCustomers] = useState(
-    initialCallbackCustomers.map((customer) => ({
-      ...customer,
-      contacts: [...customer.contacts],
-    }))
-  )
+const CONTACT_STORAGE_KEY = 'lead-pilot-contact-v1'
+const CALLBACK_STORAGE_KEY = 'lead-pilot-callbacks-v1'
 
-  const [selectedId, setSelectedId] = useState(
-    initialCallbackCustomers[0]?.id
+function readStorage(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key) || '{}')
+  } catch {
+    return {}
+  }
+}
+
+function saveCallbackRecord(leadId, record) {
+  const stored = readStorage(CALLBACK_STORAGE_KEY)
+
+  stored[String(leadId)] = record
+
+  localStorage.setItem(
+    CALLBACK_STORAGE_KEY,
+    JSON.stringify(stored)
   )
+}
+
+function CallbacksPage() {
+  const [customers, setCustomers] = useState([])
+  const [selectedId, setSelectedId] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   const [showForm, setShowForm] = useState(false)
   const [contactDate, setContactDate] = useState(
     new Date().toISOString().split('T')[0]
   )
-
   const [description, setDescription] = useState('')
   const [newStatus, setNewStatus] = useState('Continuing')
-
-  const [dealDetails, setDealDetails] = useState({
-    product: '',
-    orderSize: '',
-    dealDescription: '',
-    billingAmount: '',
-    billingStatus: 'Pending',
-    nextFollowUp: '',
-  })
-
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
 
   useEffect(() => {
     let active = true
 
-    async function loadCallbacks() {
+    async function loadCustomers() {
       try {
         setLoading(true)
         setError('')
 
-        const updatedCustomers = await Promise.all(
-          initialCallbackCustomers.map(async (customer) => {
-            const savedCallbacks = await getCallbacks(customer.id)
+        // Get leads from the listLeads service
+        const result = await listLeads()
 
-            const savedContacts = savedCallbacks.map((callback) => ({
-              id: callback.id,
-              step: callback.step,
-              date: callback.date,
-              description: callback.description,
-            }))
+        // listLeads returns an object, so access its items array
+        const leads = result.items || []
 
-            const latestSavedCallback =
-              savedCallbacks[savedCallbacks.length - 1]
+        const contactData = readStorage(CONTACT_STORAGE_KEY)
+        const callbackData = readStorage(CALLBACK_STORAGE_KEY)
+
+        // Show only leads whose Contact stage is completed
+        const eligibleCustomers = leads
+          .filter((lead) => {
+            const contact = contactData[String(lead.id)]
+            return Boolean(contact?.completedAt)
+          })
+          .map((lead) => {
+            const saved = callbackData[String(lead.id)] || {}
 
             return {
-              ...customer,
-              contacts: [
-                ...customer.contacts,
-                ...savedContacts,
-              ],
-              status: latestSavedCallback
-                ? latestSavedCallback.status
-                : customer.status,
+              id: String(lead.id),
+              leadId: String(lead.id),
+              name: lead.name,
+              email: lead.email,
+              phone: lead.phone,
+              company: lead.company || '',
+              status: saved.status || 'Continuing',
+              contacts: Array.isArray(saved.contacts)
+                ? saved.contacts
+                : [],
             }
           })
-        )
 
         if (active) {
-          setCustomers(updatedCustomers)
+          setCustomers(eligibleCustomers)
+          setSelectedId(eligibleCustomers[0]?.id || null)
         }
       } catch (err) {
         if (active) {
-          setError(err.message || 'Unable to load callbacks.')
+          setError(
+            err.message || 'Unable to load callback customers.'
+          )
         }
       } finally {
         if (active) {
@@ -97,7 +95,7 @@ function CallbacksPage() {
       }
     }
 
-    loadCallbacks()
+    loadCustomers()
 
     return () => {
       active = false
@@ -108,137 +106,71 @@ function CallbacksPage() {
     (customer) => customer.id === selectedId
   )
 
-  function handleDealDetailChange(event) {
-    const { name, value } = event.target
-
-    setDealDetails((previous) => ({
-      ...previous,
-      [name]: value,
-    }))
-  }
-
-  function resetForm() {
-    setDescription('')
-    setContactDate(new Date().toISOString().split('T')[0])
-    setNewStatus('Continuing')
-
-    setDealDetails({
-      product: '',
-      orderSize: '',
-      dealDescription: '',
-      billingAmount: '',
-      billingStatus: 'Pending',
-      nextFollowUp: '',
-    })
-
-    setShowForm(false)
-    setSuccessMessage('Callback added successfully!')
-  }
-
-  async function handleAddCallback(event) {
+  function handleAddCallback(event) {
     event.preventDefault()
 
-    if (!description.trim() || !contactDate || !selectedCustomer) {
+    if (
+      !description.trim() ||
+      !contactDate ||
+      !selectedCustomer ||
+      selectedCustomer.status !== 'Continuing'
+    ) {
       return
     }
 
-    if (
-      newStatus === 'Deal Completed' &&
-      !dealDetails.product.trim()
-    ) {
-      setError('Please enter the purchased product.')
-      return
+    const nextContactNumber = selectedCustomer.contacts.length + 1
+
+    const contactNames = [
+      'First', 'Second', 'Third', 'Fourth',
+      'Fifth', 'Sixth', 'Seventh', 'Eighth',
+      'Ninth', 'Tenth'
+    ]
+
+    const contactName =
+      contactNames[nextContactNumber - 1] ||
+      `${nextContactNumber}th`
+
+    const newContact = {
+      step: `${contactName} Contact`,
+      date: contactDate,
+      description: description.trim(),
+    }
+
+    const updatedCustomer = {
+      ...selectedCustomer,
+      contacts: [...selectedCustomer.contacts, newContact],
+      status: newStatus,
     }
 
     try {
-      setSaving(true)
-      setError('')
-
-      const nextContactNumber =
-        selectedCustomer.contacts.length + 2
-
-      const contactNames = [
-        'First',
-        'Second',
-        'Third',
-        'Fourth',
-        'Fifth',
-        'Sixth',
-        'Seventh',
-        'Eighth',
-        'Ninth',
-        'Tenth',
-      ]
-
-      let contactName
-
-      if (newStatus === 'Deal Completed') {
-        contactName = 'Final'
-      } else if (newStatus === 'Rejected') {
-        contactName = 'Closing'
-      } else {
-        contactName =
-          contactNames[nextContactNumber - 1] ||
-          `${nextContactNumber}th`
-      }
-
-      // Save completed deal to Closing first
-      if (newStatus === 'Deal Completed') {
-        await addClosingDeal(selectedCustomer.id, {
-          name: selectedCustomer.name,
-          email: selectedCustomer.email,
-          phone: selectedCustomer.phone,
-          product: dealDetails.product,
-          orderSize: dealDetails.orderSize,
-          description: dealDetails.dealDescription,
-          billingAmount: dealDetails.billingAmount,
-          billingStatus: dealDetails.billingStatus,
-          closingDate: contactDate,
-          nextFollowUp: dealDetails.nextFollowUp,
-        })
-      }
-
-      // Save the conversation
-      const newContact = await addCallback(selectedCustomer.id, {
-        step: `${contactName} Contact`,
-        date: contactDate,
-        description: description.trim(),
-        status: newStatus,
+      saveCallbackRecord(updatedCustomer.leadId, {
+        status: updatedCustomer.status,
+        contacts: updatedCustomer.contacts,
       })
 
       setCustomers((previousCustomers) =>
         previousCustomers.map((customer) =>
           customer.id === selectedId
-            ? {
-                ...customer,
-                contacts: [
-                  ...customer.contacts,
-                  {
-                    id: newContact.id,
-                    step: newContact.step,
-                    date: newContact.date,
-                    description: newContact.description,
-                  },
-                ],
-                status: newContact.status,
-              }
+            ? updatedCustomer
             : customer
         )
       )
 
-      resetForm()
-    } catch (err) {
-      setError(err.message || 'Unable to save callback.')
-    } finally {
-      setSaving(false)
+      setDescription('')
+      setContactDate(new Date().toISOString().split('T')[0])
+      setNewStatus('Continuing')
+      setShowForm(false)
+      setError('')
+    } catch {
+      setError('Unable to save the callback. Please try again.')
     }
   }
 
   if (loading) {
     return (
-      <main className="callbacks-page">
-        <p>Loading conversations...</p>
-      </main>
+      <div className="callbacks-page">
+        Loading callback customers...
+      </div>
     )
   }
 
@@ -256,35 +188,37 @@ function CallbacksPage() {
           {customers.length} Customers
         </span>
       </div>
-{successMessage && (
-  <div className="callback-success-message">
-    {successMessage}
-  </div>
-)}
+
       {error && (
-        <div className="callback-error" role="alert">
+        <p role="alert" className="callback-error">
           {error}
-        </div>
+        </p>
       )}
 
       <div className="callbacks-container">
         <aside className="callbacks-sidebar">
           <h2>Conversations</h2>
 
+          {customers.length === 0 && (
+            <p>
+              No customers have completed the Contact stage yet.
+            </p>
+          )}
+
           {customers.map((customer) => (
             <button
+              type="button"
               key={customer.id}
               className={`callback-customer ${
                 selectedId === customer.id ? 'active' : ''
               }`}
               onClick={() => {
                 setSelectedId(customer.id)
-                resetForm()
-                setError('')
+                setShowForm(false)
               }}
             >
               <div className="callback-avatar">
-                {customer.name.charAt(0)}
+                {customer.name?.charAt(0) || '?'}
               </div>
 
               <div className="callback-customer-info">
@@ -303,15 +237,25 @@ function CallbacksPage() {
             <>
               <div className="conversation-header">
                 <div className="callback-avatar large">
-                  {selectedCustomer.name.charAt(0)}
+                  {selectedCustomer.name?.charAt(0) || '?'}
                 </div>
 
                 <div>
                   <h2>{selectedCustomer.name}</h2>
                   <p>{selectedCustomer.phone}</p>
+                  <p>{selectedCustomer.email}</p>
+                  <small>
+                    Lead ID: {selectedCustomer.leadId}
+                  </small>
                 </div>
 
-                <span className="conversation-status">
+                <span
+                  className={`conversation-status ${
+                    selectedCustomer.status === 'Continuing'
+                      ? 'ongoing'
+                      : 'completed'
+                  }`}
+                >
                   {selectedCustomer.status}
                 </span>
               </div>
@@ -335,14 +279,15 @@ function CallbacksPage() {
               <div className="callback-history-heading">
                 <h3>Conversation History</h3>
 
-                <button
-                  type="button"
-                  className="add-callback-button"
-                  disabled={selectedCustomer.status !== 'Continuing'}
-                  onClick={() => setShowForm(!showForm)}
-                >
-                  {showForm ? 'Cancel' : '+ Add Callback'}
-                </button>
+                {selectedCustomer.status === 'Continuing' && (
+                  <button
+                    type="button"
+                    className="add-callback-button"
+                    onClick={() => setShowForm(!showForm)}
+                  >
+                    {showForm ? 'Cancel' : '+ Add Callback'}
+                  </button>
+                )}
               </div>
 
               {showForm && (
@@ -375,7 +320,7 @@ function CallbacksPage() {
                     onChange={(event) =>
                       setDescription(event.target.value)
                     }
-                    placeholder="Enter conversation details..."
+                    placeholder="Enter what happened during this conversation..."
                     rows="4"
                     required
                   />
@@ -388,79 +333,17 @@ function CallbacksPage() {
                     }
                   >
                     <option value="Continuing">Continuing</option>
-                    <option value="Deal Completed">Deal Completed</option>
+                    <option value="Deal Completed">
+                      Deal Completed
+                    </option>
                     <option value="Rejected">Rejected</option>
                   </select>
-
-                  {newStatus === 'Deal Completed' && (
-                    <div className="deal-details-form">
-                      <h3>Closing Details</h3>
-
-                      <label>Product</label>
-                      <input
-                        type="text"
-                        name="product"
-                        value={dealDetails.product}
-                        onChange={handleDealDetailChange}
-                        placeholder="Enter purchased product"
-                        required
-                      />
-
-                      <label>Order Size / Quantity</label>
-                      <input
-                        type="text"
-                        name="orderSize"
-                        value={dealDetails.orderSize}
-                        onChange={handleDealDetailChange}
-                        placeholder="Example: 12 Units"
-                      />
-
-                      <label>Deal Description</label>
-                      <textarea
-                        name="dealDescription"
-                        value={dealDetails.dealDescription}
-                        onChange={handleDealDetailChange}
-                        placeholder="Describe the completed deal..."
-                        rows="3"
-                      />
-
-                      <label>Billing Amount</label>
-                      <input
-                        type="number"
-                        min="0"
-                        name="billingAmount"
-                        value={dealDetails.billingAmount}
-                        onChange={handleDealDetailChange}
-                        placeholder="Enter amount"
-                      />
-
-                      <label>Billing Status</label>
-                      <select
-                        name="billingStatus"
-                        value={dealDetails.billingStatus}
-                        onChange={handleDealDetailChange}
-                      >
-                        <option value="Pending">Pending</option>
-                        <option value="Paid">Paid</option>
-                        <option value="Partially Paid">Partially Paid</option>
-                      </select>
-
-                      <label>Next Follow-up Date</label>
-                      <input
-                        type="date"
-                        name="nextFollowUp"
-                        value={dealDetails.nextFollowUp}
-                        onChange={handleDealDetailChange}
-                      />
-                    </div>
-                  )}
 
                   <button
                     type="submit"
                     className="save-callback-button"
-                    disabled={saving}
                   >
-                    {saving ? 'Saving...' : 'Save Callback'}
+                    Save Callback
                   </button>
                 </form>
               )}
@@ -469,10 +352,7 @@ function CallbacksPage() {
                 {selectedCustomer.contacts.map((contact, index) => (
                   <article
                     className="conversation-item"
-                    key={
-                      contact.id ||
-                      `${selectedCustomer.id}-${index}`
-                    }
+                    key={`${selectedCustomer.id}-${index}`}
                   >
                     <div className="timeline-number">
                       {index + 1}
@@ -491,7 +371,9 @@ function CallbacksPage() {
               </div>
             </>
           ) : (
-            <p>Select a customer to view their conversation history.</p>
+            <p>
+              Select a customer to view their conversation history.
+            </p>
           )}
         </main>
       </div>

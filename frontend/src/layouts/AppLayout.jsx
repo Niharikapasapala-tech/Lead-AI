@@ -45,6 +45,11 @@ function AppLayout() {
   const { pathname } = useLocation()
   const api = useApiHealth()
 
+  // Preserve the selected Lead ID on Validation and Contact pages.
+  const leadMatch = pathname.match(
+    /^\/app\/(?:validation|contact)\/([^/]+)$/
+  )
+
   const handleLogout = () => {
     startTransition(() => {
       logout()
@@ -63,18 +68,25 @@ function AppLayout() {
         </div>
 
         <nav className="shell-nav" aria-label="Main">
-          {NAV_ITEMS.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                `shell-nav-link${isActive ? ' is-active' : ''}`
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
+          {NAV_ITEMS.map((item) => {
+            const contactLink =
+              item.label === 'Contact' && leadMatch
+                ? `/app/contact/${leadMatch[1]}`
+                : item.to
+
+            return (
+              <NavLink
+                key={item.to}
+                to={contactLink}
+                end={item.end}
+                className={({ isActive }) =>
+                  `shell-nav-link${isActive ? ' is-active' : ''}`
+                }
+              >
+                {item.label}
+              </NavLink>
+            )
+          })}
         </nav>
 
         <div
@@ -93,7 +105,12 @@ function AppLayout() {
           <div className="shell-user">
             <UserAvatar name={user?.name ?? 'Account'} size={32} />
             <span className="shell-user-name">{user?.name}</span>
-            <button type="button" className="btn btn-ghost shell-logout" onClick={handleLogout}>
+
+            <button
+              type="button"
+              className="btn btn-ghost shell-logout"
+              onClick={handleLogout}
+            >
               Log out
             </button>
           </div>
