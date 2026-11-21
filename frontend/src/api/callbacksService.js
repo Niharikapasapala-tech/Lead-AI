@@ -1,17 +1,66 @@
 
 const STORAGE_KEY = 'lead-pilot-callbacks-v1'
 
-// Read callback records from browser localStorage
+function migrateLegacyCallbacks(data) {
+  if (Array.isArray(data)) return data
+
+  if (!data || typeof data !== 'object') return []
+
+  const migrated = []
+
+  Object.entries(data).forEach(([leadId, record]) => {
+    if (!record || typeof record !== 'object') return
+
+    const contacts = Array.isArray(record.contacts)
+      ? record.contacts
+      : []
+
+    contacts.forEach((contact, index) => {
+      migrated.push({
+        id: crypto.randomUUID(),
+        lead_id: leadId,
+        step: contact.step || `${index + 1} Contact`,
+        date: contact.date || new Date().toISOString().split('T')[0],
+        description: contact.description || '',
+        status:
+          index === contacts.length - 1
+            ? record.status || 'Continuing'
+            : 'Continuing',
+        transferredToClosing:
+          index === contacts.length - 1
+            ? Boolean(record.transferredToClosing)
+            : false,
+        transferredAt:
+          index === contacts.length - 1
+            ? record.transferredAt || null
+            : null,
+        createdAt: new Date().toISOString(),
+      })
+    })
+  })
+
+  return migrated
+}
+
 function getStoredCallbacks() {
   try {
     const storedData = localStorage.getItem(STORAGE_KEY)
-    return storedData ? JSON.parse(storedData) : []
+    if (!storedData) return []
+
+    const parsedData = JSON.parse(storedData)
+    const callbacks = migrateLegacyCallbacks(parsedData)
+
+    // Save the converted format so future reads are consistent.
+    if (!Array.isArray(parsedData)) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(callbacks))
+    }
+
+    return callbacks
   } catch {
     throw new Error('Unable to read callback data.')
   }
 }
 
-// Save callback records to browser localStorage
 function saveStoredCallbacks(callbacks) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(callbacks))
@@ -20,14 +69,16 @@ function saveStoredCallbacks(callbacks) {
   }
 }
 
+export async function getAllCallbacks() {
+  return getStoredCallbacks()
+}
+
 export async function getCallbacks(leadId) {
   if (!leadId) {
     throw new Error('Lead ID is required.')
   }
 
-  const callbacks = getStoredCallbacks()
-
-  return callbacks.filter(
+  return getStoredCallbacks().filter(
     (callback) => String(callback.lead_id) === String(leadId)
   )
 }
@@ -49,16 +100,17 @@ export async function addCallback(leadId, data) {
 
   const newCallback = {
     id: crypto.randomUUID(),
-    lead_id: leadId,
+    lead_id: String(leadId),
     step: data.step || 'Second Contact',
     date: data.date,
     description: data.description.trim(),
     status: data.status || 'Continuing',
+    transferredToClosing: false,
+    transferredAt: null,
     createdAt: new Date().toISOString(),
   }
 
   callbacks.push(newCallback)
-
   saveStoredCallbacks(callbacks)
 
   return newCallback
@@ -70,7 +122,6 @@ export async function updateCallback(callbackId, data) {
   }
 
   const callbacks = getStoredCallbacks()
-
   const callbackIndex = callbacks.findIndex(
     (callback) => callback.id === callbackId
   )
@@ -79,17 +130,14 @@ export async function updateCallback(callbackId, data) {
     throw new Error('Callback not found.')
   }
 
-  const updatedCallback = {
+  callbacks[callbackIndex] = {
     ...callbacks[callbackIndex],
     ...data,
     updatedAt: new Date().toISOString(),
   }
 
-  callbacks[callbackIndex] = updatedCallback
-
   saveStoredCallbacks(callbacks)
-
-  return updatedCallback
+  return callbacks[callbackIndex]
 }
 
 export async function deleteCallback(callbackId) {
@@ -98,7 +146,6 @@ export async function deleteCallback(callbackId) {
   }
 
   const callbacks = getStoredCallbacks()
-
   const updatedCallbacks = callbacks.filter(
     (callback) => callback.id !== callbackId
   )
@@ -108,7 +155,6 @@ export async function deleteCallback(callbackId) {
   }
 
   saveStoredCallbacks(updatedCallbacks)
-
   return true
 }
 
@@ -127,23 +173,5 @@ export async function updateCallbackStatus(callbackId, status) {
     throw new Error('Invalid callback status.')
   }
 
-  const callbacks = getStoredCallbacks()
-
-  const callbackIndex = callbacks.findIndex(
-    (callback) => callback.id === callbackId
-  )
-
-  if (callbackIndex === -1) {
-    throw new Error('Callback not found.')
-  }
-
-  callbacks[callbackIndex] = {
-    ...callbacks[callbackIndex],
-    status,
-    updatedAt: new Date().toISOString(),
-  }
-
-  saveStoredCallbacks(callbacks)
-
-  return callbacks[callbackIndex]
+  return updateCallback(callbackId, { status })
 }

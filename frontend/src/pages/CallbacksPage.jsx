@@ -1,28 +1,22 @@
 
 import { useEffect, useState } from 'react'
 import { listLeads } from '../api/leadsService.js'
+import {
+  getCallbacks,
+  addCallback,
+} from '../api/callbacksService.js'
 import './CallbacksPage.css'
 
 const CONTACT_STORAGE_KEY = 'lead-pilot-contact-v1'
-const CALLBACK_STORAGE_KEY = 'lead-pilot-callbacks-v1'
 
-function readStorage(key) {
+function readContactStorage() {
   try {
-    return JSON.parse(localStorage.getItem(key) || '{}')
+    return JSON.parse(
+      localStorage.getItem(CONTACT_STORAGE_KEY) || '{}'
+    )
   } catch {
     return {}
   }
-}
-
-function saveCallbackRecord(leadId, record) {
-  const stored = readStorage(CALLBACK_STORAGE_KEY)
-
-  stored[String(leadId)] = record
-
-  localStorage.setItem(
-    CALLBACK_STORAGE_KEY,
-    JSON.stringify(stored)
-  )
 }
 
 function CallbacksPage() {
@@ -37,76 +31,69 @@ function CallbacksPage() {
   )
   const [description, setDescription] = useState('')
   const [newStatus, setNewStatus] = useState('Continuing')
+  const [saving, setSaving] = useState(false)
+
+  async function loadCustomers() {
+    try {
+      setLoading(true)
+      setError('')
+
+      const result = await listLeads()
+      const leads = result.items || []
+      const contactData = readContactStorage()
+
+      const eligibleLeads = leads.filter((lead) => {
+        const contact = contactData[String(lead.id)]
+        return Boolean(contact?.completedAt)
+      })
+
+      const eligibleCustomers = await Promise.all(
+        eligibleLeads.map(async (lead) => {
+          const records = await getCallbacks(lead.id)
+
+          const latestRecord = records[records.length - 1]
+
+          return {
+            id: String(lead.id),
+            leadId: String(lead.id),
+            name: lead.name,
+            email: lead.email,
+            phone: lead.phone,
+            company: lead.company || '',
+            status: latestRecord?.status || 'Continuing',
+            contacts: records,
+          }
+        })
+      )
+
+      setCustomers(eligibleCustomers)
+
+      setSelectedId((currentId) => {
+        if (
+          currentId &&
+          eligibleCustomers.some((customer) => customer.id === currentId)
+        ) {
+          return currentId
+        }
+
+        return eligibleCustomers[0]?.id || null
+      })
+    } catch (err) {
+      setError(err.message || 'Unable to load callback customers.')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
-    let active = true
-
-    async function loadCustomers() {
-      try {
-        setLoading(true)
-        setError('')
-
-        // Get leads from the listLeads service
-        const result = await listLeads()
-
-        // listLeads returns an object, so access its items array
-        const leads = result.items || []
-
-        const contactData = readStorage(CONTACT_STORAGE_KEY)
-        const callbackData = readStorage(CALLBACK_STORAGE_KEY)
-
-        // Show only leads whose Contact stage is completed
-        const eligibleCustomers = leads
-          .filter((lead) => {
-            const contact = contactData[String(lead.id)]
-            return Boolean(contact?.completedAt)
-          })
-          .map((lead) => {
-            const saved = callbackData[String(lead.id)] || {}
-
-            return {
-              id: String(lead.id),
-              leadId: String(lead.id),
-              name: lead.name,
-              email: lead.email,
-              phone: lead.phone,
-              company: lead.company || '',
-              status: saved.status || 'Continuing',
-              contacts: Array.isArray(saved.contacts)
-                ? saved.contacts
-                : [],
-            }
-          })
-
-        if (active) {
-          setCustomers(eligibleCustomers)
-          setSelectedId(eligibleCustomers[0]?.id || null)
-        }
-      } catch (err) {
-        if (active) {
-          setError(
-            err.message || 'Unable to load callback customers.'
-          )
-        }
-      } finally {
-        if (active) {
-          setLoading(false)
-        }
-      }
-    }
-
     loadCustomers()
-
-    return () => {
-      active = false
-    }
   }, [])
 
   const selectedCustomer = customers.find(
     (customer) => customer.id === selectedId
   )
 
-  function handleAddCallback(event) {
+  async function handleAddCallback(event) {
     event.preventDefault()
 
     if (
@@ -123,46 +110,34 @@ function CallbacksPage() {
     const contactNames = [
       'First', 'Second', 'Third', 'Fourth',
       'Fifth', 'Sixth', 'Seventh', 'Eighth',
-      'Ninth', 'Tenth'
+      'Ninth', 'Tenth',
     ]
 
     const contactName =
       contactNames[nextContactNumber - 1] ||
       `${nextContactNumber}th`
 
-    const newContact = {
-      step: `${contactName} Contact`,
-      date: contactDate,
-      description: description.trim(),
-    }
-
-    const updatedCustomer = {
-      ...selectedCustomer,
-      contacts: [...selectedCustomer.contacts, newContact],
-      status: newStatus,
-    }
-
     try {
-      saveCallbackRecord(updatedCustomer.leadId, {
-        status: updatedCustomer.status,
-        contacts: updatedCustomer.contacts,
+      setSaving(true)
+      setError('')
+
+      await addCallback(selectedCustomer.leadId, {
+        step: `${contactName} Contact`,
+        date: contactDate,
+        description: description.trim(),
+        status: newStatus,
       })
 
-      setCustomers((previousCustomers) =>
-        previousCustomers.map((customer) =>
-          customer.id === selectedId
-            ? updatedCustomer
-            : customer
-        )
-      )
+      await loadCustomers()
 
       setDescription('')
       setContactDate(new Date().toISOString().split('T')[0])
       setNewStatus('Continuing')
       setShowForm(false)
-      setError('')
-    } catch {
-      setError('Unable to save the callback. Please try again.')
+    } catch (err) {
+      setError(err.message || 'Unable to save the callback.')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -262,16 +237,12 @@ function CallbacksPage() {
 
               <div className="conversation-summary">
                 <div>
-                  <strong>
-                    {selectedCustomer.contacts.length}
-                  </strong>
+                  <strong>{selectedCustomer.contacts.length}</strong>
                   <span>Total Contacts</span>
                 </div>
 
                 <div>
-                  <strong>
-                    {selectedCustomer.contacts.length}
-                  </strong>
+                  <strong>{selectedCustomer.contacts.length}</strong>
                   <span>Recorded Conversations</span>
                 </div>
               </div>
@@ -300,7 +271,7 @@ function CallbacksPage() {
                   <label>Customer Name</label>
                   <input
                     type="text"
-                    value={selectedCustomer.name}
+                    value={selectedCustomer.name || ''}
                     disabled
                   />
 
@@ -342,8 +313,9 @@ function CallbacksPage() {
                   <button
                     type="submit"
                     className="save-callback-button"
+                    disabled={saving}
                   >
-                    Save Callback
+                    {saving ? 'Saving...' : 'Save Callback'}
                   </button>
                 </form>
               )}
@@ -352,7 +324,7 @@ function CallbacksPage() {
                 {selectedCustomer.contacts.map((contact, index) => (
                   <article
                     className="conversation-item"
-                    key={`${selectedCustomer.id}-${index}`}
+                    key={contact.id}
                   >
                     <div className="timeline-number">
                       {index + 1}

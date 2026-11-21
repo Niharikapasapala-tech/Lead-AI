@@ -1,22 +1,16 @@
 
 import { useEffect, useState } from 'react'
-import { listLeads } from '../api/leadsService'
+import { listLeads } from '../api/leadsService.js'
+import {
+  getAllCallbacks,
+  updateCallback,
+} from '../api/callbacksService.js'
+import {
+  getClosingDeals,
+  addClosingDeal,
+  updateClosingDeal,
+} from '../api/closingService.js'
 import './ClosingPage.css'
-
-const CALLBACK_STORAGE_KEY = 'lead-pilot-callbacks-v1'
-const CLOSING_STORAGE_KEY = 'lead-pilot-closing-v1'
-
-function readStorage(key) {
-  try {
-    return JSON.parse(localStorage.getItem(key) || '{}')
-  } catch {
-    return {}
-  }
-}
-
-function saveStorage(key, data) {
-  localStorage.setItem(key, JSON.stringify(data))
-}
 
 function ClosingPage() {
   const [customers, setCustomers] = useState([])
@@ -29,32 +23,60 @@ function ClosingPage() {
       setLoading(true)
       setError('')
 
-      const result = await listLeads()
-      const leads = result.items || []
+      const [leadResult, callbacks, closingDeals] =
+        await Promise.all([
+          listLeads(),
+          getAllCallbacks(),
+          getClosingDeals(),
+        ])
 
-      const callbackData = readStorage(CALLBACK_STORAGE_KEY)
-      const closingData = readStorage(CLOSING_STORAGE_KEY)
+      const leads = leadResult.items || []
 
       const eligibleCustomers = leads
-        .filter((lead) => {
-          const callback = callbackData[String(lead.id)]
-          return callback?.status === 'Deal Completed'
-        })
         .map((lead) => {
-          const callback = callbackData[String(lead.id)]
-          const closing = closingData[String(lead.id)] || {}
+          const leadCallbacks = callbacks.filter(
+            (callback) =>
+              String(callback.lead_id) === String(lead.id)
+          )
+
+          const latestCallback =
+            leadCallbacks[leadCallbacks.length - 1]
+
+          if (latestCallback?.status !== 'Deal Completed') {
+            return null
+          }
+
+          const closingDeal = closingDeals.find(
+            (deal) =>
+              String(deal.lead_id) === String(lead.id)
+          )
 
           return {
             ...lead,
-            callback,
-            transferredToClosing: Boolean(callback.transferredToClosing),
-            closingDetails: closing,
+            callback: latestCallback,
+            transferredToClosing: Boolean(
+              latestCallback.transferredToClosing ||
+              closingDeal
+            ),
+            closingDeal: closingDeal || null,
+            closingDetails: {
+              product: closingDeal?.product || '',
+              orderSize: closingDeal?.orderSize || '',
+              description: closingDeal?.description || '',
+              billingAmount: closingDeal?.billingAmount || '',
+              billingStatus: closingDeal?.billingStatus || 'Pending',
+              closingDate: closingDeal?.closingDate || '',
+              nextFollowUp: closingDeal?.nextFollowUp || '',
+            },
           }
         })
+        .filter(Boolean)
 
       setCustomers(eligibleCustomers)
     } catch (err) {
-      setError(err.message || 'Unable to load closing customers.')
+      setError(
+        err.message || 'Unable to load closing customers.'
+      )
     } finally {
       setLoading(false)
     }
@@ -64,7 +86,7 @@ function ClosingPage() {
     loadCustomers()
   }, [])
 
-  function handleTransfer(customer) {
+  async function handleTransfer(customer) {
     const confirmed = window.confirm(
       `Are you sure you want to transfer ${customer.name} (${customer.id}) to Closing?`
     )
@@ -73,19 +95,14 @@ function ClosingPage() {
 
     try {
       setSavingId(customer.id)
+      setError('')
 
-      const callbackData = readStorage(CALLBACK_STORAGE_KEY)
-      const leadId = String(customer.id)
-      const existingRecord = callbackData[leadId] || {}
-
-      callbackData[leadId] = {
-        ...existingRecord,
+      await updateCallback(customer.callback.id, {
         transferredToClosing: true,
         transferredAt: new Date().toISOString(),
-      }
+      })
 
-      saveStorage(CALLBACK_STORAGE_KEY, callbackData)
-      loadCustomers()
+      await loadCustomers()
     } catch (err) {
       setError(err.message || 'Unable to transfer customer.')
     } finally {
@@ -96,7 +113,7 @@ function ClosingPage() {
   function handleClosingDetailsChange(leadId, field, value) {
     setCustomers((previous) =>
       previous.map((customer) =>
-        customer.id === leadId
+        String(customer.id) === String(leadId)
           ? {
               ...customer,
               closingDetails: {
@@ -109,22 +126,60 @@ function ClosingPage() {
     )
   }
 
-  function handleSaveClosingDetails(customer) {
+  async function handleSaveClosingDetails(customer) {
     try {
-      const closingData = readStorage(CLOSING_STORAGE_KEY)
+      const details = customer.closingDetails
 
-      closingData[String(customer.id)] = customer.closingDetails
+      if (!details.product?.trim()) {
+        setError('Please enter the product name before saving.')
+        return
+      }
 
-      saveStorage(CLOSING_STORAGE_KEY, closingData)
+      setSavingId(customer.id)
+      setError('')
+
+      const dealData = {
+        name: customer.name || '',
+        email: customer.email || '',
+        phone: customer.phone || '',
+        product: details.product.trim(),
+        orderSize: details.orderSize || '',
+        description: details.description || '',
+        billingAmount: details.billingAmount || '',
+        billingStatus: details.billingStatus || 'Pending',
+        closingDate:
+          details.closingDate ||
+          new Date().toISOString().split('T')[0],
+        nextFollowUp: details.nextFollowUp || '',
+      }
+
+      if (customer.closingDeal) {
+        await updateClosingDeal(
+          customer.closingDeal.id,
+          dealData
+        )
+      } else {
+        await addClosingDeal(customer.id, dealData)
+      }
+
+      await loadCustomers()
 
       alert('Closing details saved successfully.')
     } catch (err) {
-      setError(err.message || 'Unable to save closing details.')
+      setError(
+        err.message || 'Unable to save closing details.'
+      )
+    } finally {
+      setSavingId(null)
     }
   }
 
   if (loading) {
-    return <div className="closing-page">Loading closing customers...</div>
+    return (
+      <div className="closing-page">
+        Loading closing customers...
+      </div>
+    )
   }
 
   const transferredCustomers = customers.filter(
@@ -149,7 +204,11 @@ function ClosingPage() {
         </span>
       </div>
 
-      {error && <p className="closing-error">{error}</p>}
+      {error && (
+        <p role="alert" className="closing-error">
+          {error}
+        </p>
+      )}
 
       <h2>Awaiting Transfer Confirmation</h2>
 
@@ -190,7 +249,7 @@ function ClosingPage() {
             <article className="closing-card" key={customer.id}>
               <div className="closing-card-header">
                 <div className="closing-avatar">
-                  {customer.name?.charAt(0)}
+                  {customer.name?.charAt(0) || '?'}
                 </div>
 
                 <div>
@@ -207,7 +266,7 @@ function ClosingPage() {
                 <label>
                   Product Name
                   <input
-                    value={customer.closingDetails.product || ''}
+                    value={customer.closingDetails.product}
                     onChange={(e) =>
                       handleClosingDetailsChange(
                         customer.id,
@@ -222,7 +281,7 @@ function ClosingPage() {
                 <label>
                   Order Quantity / Size
                   <input
-                    value={customer.closingDetails.orderSize || ''}
+                    value={customer.closingDetails.orderSize}
                     onChange={(e) =>
                       handleClosingDetailsChange(
                         customer.id,
@@ -237,7 +296,7 @@ function ClosingPage() {
                 <label>
                   Deal Description
                   <textarea
-                    value={customer.closingDetails.description || ''}
+                    value={customer.closingDetails.description}
                     onChange={(e) =>
                       handleClosingDetailsChange(
                         customer.id,
@@ -254,7 +313,7 @@ function ClosingPage() {
                   <input
                     type="number"
                     min="0"
-                    value={customer.closingDetails.billingAmount || ''}
+                    value={customer.closingDetails.billingAmount}
                     onChange={(e) =>
                       handleClosingDetailsChange(
                         customer.id,
@@ -269,7 +328,7 @@ function ClosingPage() {
                 <label>
                   Billing Status
                   <select
-                    value={customer.closingDetails.billingStatus || ''}
+                    value={customer.closingDetails.billingStatus}
                     onChange={(e) =>
                       handleClosingDetailsChange(
                         customer.id,
@@ -278,10 +337,11 @@ function ClosingPage() {
                       )
                     }
                   >
-                    <option value="">Select billing status</option>
                     <option value="Pending">Pending</option>
                     <option value="Paid">Paid</option>
-                    <option value="Partially Paid">Partially Paid</option>
+                    <option value="Partially Paid">
+                      Partially Paid
+                    </option>
                   </select>
                 </label>
 
@@ -289,7 +349,7 @@ function ClosingPage() {
                   Closing Date
                   <input
                     type="date"
-                    value={customer.closingDetails.closingDate || ''}
+                    value={customer.closingDetails.closingDate}
                     onChange={(e) =>
                       handleClosingDetailsChange(
                         customer.id,
@@ -304,7 +364,7 @@ function ClosingPage() {
                   Next Follow-up Date
                   <input
                     type="date"
-                    value={customer.closingDetails.nextFollowUp || ''}
+                    value={customer.closingDetails.nextFollowUp}
                     onChange={(e) =>
                       handleClosingDetailsChange(
                         customer.id,
@@ -318,9 +378,12 @@ function ClosingPage() {
 
               <button
                 type="button"
+                disabled={savingId === customer.id}
                 onClick={() => handleSaveClosingDetails(customer)}
               >
-                Save Closing Details
+                {savingId === customer.id
+                  ? 'Saving...'
+                  : 'Save Closing Details'}
               </button>
             </article>
           ))}

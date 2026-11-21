@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 
-import { getLead } from '../api/leadsService.js'
+import { getLead, listLeads } from '../api/leadsService.js'
 
 import {
   getContactMethods,
@@ -26,11 +26,20 @@ import './ContactPage.css'
 function ContactPage() {
   const { leadId } = useParams()
 
+  // Lead selection
+  const [availableLeads, setAvailableLeads] = useState([])
+  const [selectedLeadId, setSelectedLeadId] = useState('')
+  const [leadsLoading, setLeadsLoading] = useState(true)
+  const [leadsError, setLeadsError] = useState('')
+
+  const activeLeadId = leadId || selectedLeadId
+
   const [lead, setLead] = useState(null)
-  const [loading, setLoading] = useState(Boolean(leadId))
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
   const [methods, setMethods] = useState([])
+
   const [progress, setProgress] = useState({
     contact_status: 'not_contacted',
     approach_notes: '',
@@ -43,13 +52,50 @@ function ContactPage() {
   const [completed, setCompleted] = useState(false)
   const [saving, setSaving] = useState(false)
 
+  // Load all leads for the selection dropdown
+  useEffect(() => {
+    let active = true
+
+    async function loadLeads() {
+      try {
+        setLeadsLoading(true)
+        setLeadsError('')
+
+        const result = await listLeads({
+          page: 1,
+          pageSize: 1000,
+        })
+
+        if (active) {
+          setAvailableLeads(result.items || [])
+        }
+      } catch (err) {
+        if (active) {
+          setLeadsError(err.message || 'Unable to load leads.')
+        }
+      } finally {
+        if (active) {
+          setLeadsLoading(false)
+        }
+      }
+    }
+
+    loadLeads()
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Load contact data whenever a lead is selected
   useEffect(() => {
     let active = true
 
     async function loadContactData() {
-      if (!leadId) {
+      if (!activeLeadId) {
         setLead(null)
         setMethods([])
+        setCompleted(false)
         setLoading(false)
         return
       }
@@ -57,6 +103,8 @@ function ContactPage() {
       try {
         setLoading(true)
         setError('')
+        setNotification(null)
+        setFormMode(null)
 
         const [
           leadResult,
@@ -64,10 +112,10 @@ function ContactPage() {
           progressResult,
           completedResult,
         ] = await Promise.all([
-          getLead(leadId),
-          getContactMethods(leadId),
-          getContactProgress(leadId),
-          isContactStageComplete(leadId),
+          getLead(activeLeadId),
+          getContactMethods(activeLeadId),
+          getContactProgress(activeLeadId),
+          isContactStageComplete(activeLeadId),
         ])
 
         if (!leadResult) {
@@ -96,7 +144,7 @@ function ContactPage() {
     return () => {
       active = false
     }
-  }, [leadId])
+  }, [activeLeadId])
 
   const preferred = methods.find(
     (method) => method.is_preferred
@@ -106,12 +154,16 @@ function ContactPage() {
     setNotification({ type, message })
   }
 
+  const handleLeadChange = (event) => {
+    setSelectedLeadId(event.target.value)
+  }
+
   const handleSubmitMethod = async (values) => {
     try {
       setSaving(true)
 
       if (formMode === 'add') {
-        const newMethod = await addContactMethod(leadId, {
+        const newMethod = await addContactMethod(activeLeadId, {
           ...values,
           is_preferred: methods.length === 0,
         })
@@ -127,9 +179,7 @@ function ContactPage() {
 
         setMethods((list) =>
           list.map((method) =>
-            method.id === formMode.id
-              ? updatedMethod
-              : method
+            method.id === formMode.id ? updatedMethod : method
           )
         )
 
@@ -156,7 +206,7 @@ function ContactPage() {
         remaining.length > 0 &&
         !remaining.some((method) => method.is_preferred)
       ) {
-        await savePreferredContact(leadId, remaining[0].id)
+        await savePreferredContact(activeLeadId, remaining[0].id)
 
         remaining[0] = {
           ...remaining[0],
@@ -174,7 +224,7 @@ function ContactPage() {
 
   const handleSelectPreferred = async (id) => {
     try {
-      await savePreferredContact(leadId, id)
+      await savePreferredContact(activeLeadId, id)
 
       setMethods((list) =>
         list.map((method) => ({
@@ -191,8 +241,10 @@ function ContactPage() {
 
   const handleSaveProgress = async (values) => {
     try {
+      setSaving(true)
+
       const savedProgress = await updateContactProgress(
-        leadId,
+        activeLeadId,
         values
       )
 
@@ -201,6 +253,8 @@ function ContactPage() {
       showMessage('success', 'Contact progress saved successfully.')
     } catch (err) {
       showMessage('error', err.message || 'Unable to save contact progress.')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -214,7 +268,7 @@ function ContactPage() {
     try {
       setSaving(true)
 
-      await completeContactStage(leadId)
+      await completeContactStage(activeLeadId)
 
       setCompleted(true)
 
@@ -227,24 +281,6 @@ function ContactPage() {
     } finally {
       setSaving(false)
     }
-  }
-
-  if (loading) {
-    return (
-      <main className="contact-page">
-        Loading lead details...
-      </main>
-    )
-  }
-
-  if (error) {
-    return (
-      <main className="contact-page">
-        <div className="contact-alert contact-alert--error">
-          {error}
-        </div>
-      </main>
-    )
   }
 
   return (
@@ -260,43 +296,56 @@ function ContactPage() {
           <p>
             Manage contact methods and track communication progress.
           </p>
-
-          <span className="contact-page__lead">
-            {lead ? `Lead: ${lead.name}` : 'No lead selected'}
-          </span>
         </div>
       </header>
 
-      {lead && (
-        <section className="contact-lead-card">
-          <h2>Selected Lead</h2>
+      {/* Lead selection */}
+      <section className="contact-lead-selector">
+        <label htmlFor="contact-lead-select">
+          Select a lead
+        </label>
 
-          <div className="contact-lead-details">
-            <div>
-              <span>Name</span>
-              <strong>{lead.name || 'Not available'}</strong>
-            </div>
+        {leadsLoading ? (
+          <p>Loading leads...</p>
+        ) : leadsError ? (
+          <p className="contact-alert contact-alert--error">
+            {leadsError}
+          </p>
+        ) : availableLeads.length === 0 ? (
+          <div className="contact-empty-state">
+            <h2>No leads available</h2>
+            <p>
+              Add a lead first before managing contact activities.
+            </p>
+        </div>
+        ) : (
+          <select
+            id="contact-lead-select"
+            value={activeLeadId || ''}
+            onChange={handleLeadChange}
+            disabled={Boolean(leadId)}
+          >
+            <option value="">
+              -- Select a lead --
+            </option>
 
-            <div>
-              <span>Email</span>
-              <strong>{lead.email || 'Not available'}</strong>
-            </div>
+            {availableLeads.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} - {item.company || 'No company'} ({item.id})
+              </option>
+            ))}
+          </select>
+        )}
+      </section>
 
-            <div>
-              <span>Phone</span>
-              <strong>{lead.phone || 'Not available'}</strong>
-            </div>
+      {loading && (
+        <p>Loading contact details...</p>
+      )}
 
-            <div>
-              <span>Company</span>
-              <strong>{lead.company || 'Not available'}</strong>
-            </div>
-          </div>
-
-          <span className="contact-lead-id">
-            Lead ID: {leadId}
-          </span>
-        </section>
+      {error && (
+        <div className="contact-alert contact-alert--error" role="alert">
+          {error}
+        </div>
       )}
 
       {notification && (
@@ -316,68 +365,109 @@ function ContactPage() {
         </div>
       )}
 
-      {lead && (
-        <div className="contact-page__grid">
-          <div className="contact-page__col">
-            {formMode ? (
-              <ContactMethodForm
-                key={formMode === 'add' ? 'add' : formMode.id}
-                initialValue={
-                  formMode === 'add' ? null : formMode
-                }
-                onSubmit={handleSubmitMethod}
-                onCancel={() => setFormMode(null)}
-              />
-            ) : (
-              <ContactMethodsList
-                methods={methods}
-                onAdd={() => setFormMode('add')}
-                onEdit={(method) => setFormMode(method)}
-                onRemove={handleRemove}
-              />
-            )}
-
-            <PreferredContactSelect
-              methods={methods}
-              selectedId={preferred ? preferred.id : null}
-              onChange={handleSelectPreferred}
-            />
-          </div>
-
-          <div className="contact-page__col">
-            <ContactProgress
-              progress={progress}
-              onSave={handleSaveProgress}
-            />
-          </div>
+      {!activeLeadId && !leadsLoading && availableLeads.length > 0 && (
+        <div className="contact-empty-state">
+          <h2>No lead selected</h2>
+          <p>Select a lead above to view its contact information and history.</p>
         </div>
       )}
 
-      {lead && (
-        <section className="contact-completion">
-          {completed ? (
-            <p>
-              Contact stage completed. This lead is eligible for Callbacks.
-            </p>
-          ) : (
-            <>
-              <h2>Complete Contact Stage</h2>
+      {lead && !loading && !error && (
+        <>
+          {/* Selected lead details */}
+          <section className="contact-lead-card">
+            <h2>Selected Lead</h2>
 
+            <div className="contact-lead-details">
+              <div>
+                <span>Name</span>
+                <strong>{lead.name || 'Not available'}</strong>
+              </div>
+
+              <div>
+                <span>Email</span>
+                <strong>{lead.email || 'Not available'}</strong>
+              </div>
+
+              <div>
+                <span>Phone</span>
+                <strong>{lead.phone || 'Not available'}</strong>
+              </div>
+
+              <div>
+                <span>Company</span>
+                <strong>{lead.company || 'Not available'}</strong>
+              </div>
+            </div>
+
+            <span className="contact-lead-id">
+              Lead ID: {activeLeadId}
+            </span>
+          </section>
+
+          {/* Contact workspace */}
+          <div className="contact-page__grid">
+            <div className="contact-page__col">
+              {formMode ? (
+                <ContactMethodForm
+                  key={formMode === 'add' ? 'add' : formMode.id}
+                  initialValue={
+                    formMode === 'add' ? null : formMode
+                  }
+                  onSubmit={handleSubmitMethod}
+                  onCancel={() => setFormMode(null)}
+                />
+              ) : (
+                <ContactMethodsList
+                  methods={methods}
+                  onAdd={() => setFormMode('add')}
+                  onEdit={(method) => setFormMode(method)}
+                  onRemove={handleRemove}
+                />
+              )}
+
+              <PreferredContactSelect
+                methods={methods}
+                selectedId={preferred ? preferred.id : null}
+                onChange={handleSelectPreferred}
+              />
+            </div>
+
+            <div className="contact-page__col">
+              <ContactProgress
+                progress={progress}
+                onSave={handleSaveProgress}
+                saving={saving}
+              />
+            </div>
+          </div>
+
+          {/* Complete contact stage */}
+          <section className="contact-completion">
+            {completed ? (
               <p>
-                When you have finished the Contact stage, click below
-                to make this lead eligible for Callbacks.
+                Contact stage completed. This lead is eligible for Callbacks.
               </p>
+            ) : (
+              <>
+                <h2>Complete Contact Stage</h2>
 
-              <button
-                type="button"
-                onClick={handleCompleteContact}
-                disabled={saving}
-              >
-                {saving ? 'Processing...' : 'Complete Contact Stage'}
-              </button>
-            </>
-          )}
-        </section>
+                <p>
+                  When you have finished the Contact stage, click below
+                  to make this lead eligible for Callbacks.
+                </p>
+
+                <button
+                  type="button"
+                  onClick={handleCompleteContact}
+                  disabled={saving}
+                >
+                  {saving ? 'Processing...' : 'Complete Contact Stage'}
+                </button>
+              </>
+            )}
+          </section>
+        </>
       )}
     </main>
   )
