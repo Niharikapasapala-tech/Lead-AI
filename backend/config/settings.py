@@ -60,6 +60,8 @@ INSTALLED_APPS = [
     'drf_spectacular',
     'api',
     'leads',
+    'contacts',
+ 
 ]
 
 MIDDLEWARE = [

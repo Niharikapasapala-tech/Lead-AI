@@ -35,6 +35,7 @@ urlpatterns = [
     path('api/v1/', include('api.urls')),
         
     path("api/v1/", include("leads.urls")),
+    path("api/", include("contacts.urls")),
     
 
     # OpenAPI 3 Schema & Swagger UI
