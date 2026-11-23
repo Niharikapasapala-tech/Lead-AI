@@ -17,12 +17,9 @@ def generate_ai_response(message, conversation_history=None):
     Send a user message to OpenRouter and return the AI response.
     """
 
-    api_key = os.getenv("OPENROUTER_API_KEY")
+    api_key = settings.OPENROUTER_API_KEY
 
-    model = os.getenv(
-        "OPENROUTER_MODEL",
-        "nvidia/nemotron-3-ultra-550b-a55b:free"
-    )
+    model = settings.OPENROUTER_MODEL
 
     if not api_key:
         raise OpenRouterError(

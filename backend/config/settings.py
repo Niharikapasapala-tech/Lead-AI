@@ -99,7 +99,8 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'config.wsgi.application'
-
+OPENROUTER_API_KEY=os.getenv("OPENROUTER_API_KEY")
+OPENROUTER_MODEL=os.getenv("OPENROUTER_MODEL")
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
