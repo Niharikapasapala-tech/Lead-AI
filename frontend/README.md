@@ -9,6 +9,14 @@ VITE_CLERK_PUBLISHABLE_KEY=pk_test_your_publishable_key
 Restart the Vite dev server after setting the key. Without it, the app displays a
 configuration message instead of attempting authentication.
 
+# AI chat
+
+The authenticated dashboard's **AI chat** page sends messages to the Django
+endpoint `POST /api/v1/chatbot/chat/`. The Vite development proxy forwards `/api`
+requests to `http://127.0.0.1:8000` by default; set `VITE_API_TARGET` to use a
+different backend address. Configure `OPENROUTER_API_KEY` on the backend to
+enable generated responses.
+
 # React + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.

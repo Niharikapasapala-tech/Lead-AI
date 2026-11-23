@@ -37,6 +37,7 @@ class LeadSerializer(serializers.ModelSerializer):
 
         read_only_fields = [
             "id",
+            "lead_code",
             "owner",
             "created_at",
             "updated_at",
@@ -47,4 +48,18 @@ class LeadSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 "Score must be between 0 and 100."
             )
+
+        return value
+
+    def validate_tags(self, value):
+        if not isinstance(value, list):
+            raise serializers.ValidationError(
+                "Tags must be a list."
+            )
+
+        if not all(isinstance(tag, str) for tag in value):
+            raise serializers.ValidationError(
+                "Every tag must be a string."
+            )
+
         return value

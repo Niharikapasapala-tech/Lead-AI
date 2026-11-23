@@ -8,6 +8,7 @@ import LeadsPage from './pages/LeadsPage.jsx'
 import LandingPage from './pages/LandingPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
+import ChatPage from './pages/ChatPage.jsx'
 
 // Swagger UI is large, so it is only downloaded when the API page is opened.
 const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage.jsx'))
@@ -27,6 +28,7 @@ function App() {
         <Route path="/app" element={<AppLayout />}>
           <Route index element={<DashboardPage />} />
           <Route path="leads" element={<LeadsPage />} />
+          <Route path="chat" element={<ChatPage />} />
           <Route
             path="api"
             element={

@@ -52,18 +52,22 @@ CORS_ALLOW_CREDENTIALS = True
 # Application definition
 
 INSTALLED_APPS = [
-    'django.contrib.admin',
-    'django.contrib.auth',
-    'django.contrib.contenttypes',
-    'django.contrib.sessions',
-    'django.contrib.messages',
-    'django.contrib.staticfiles',
-    'rest_framework',
-    'corsheaders',
-    'drf_spectacular',
-    'api',
-    # 'accounts', 
-    'leads',
+    # Django apps
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+
+    # Third-party apps
+    "rest_framework",
+    "drf_spectacular",
+
+    # Local apps
+    "api.apps.ApiConfig",
+    "leads",
+    "chatbot",
 ]
 # AUTH_USER_MODEL = "accounts.User"
 MIDDLEWARE = [
@@ -186,26 +190,37 @@ REST_FRAMEWORK = {
 }
 
 # Swagger / OpenAPI Settings via drf-spectacular
+
 SPECTACULAR_SETTINGS = {
-    'TITLE': 'LeadPilot CRM API',
-    'DESCRIPTION': 'Lead task endpoints built by the team. Each endpoint wraps one helper from backend/lead_tasks. All task endpoints are POST with a JSON body.',
-    'VERSION': '1.0.0',
-    'SERVE_INCLUDE_SCHEMA': False,
-    'COMPONENT_SPLIT_REQUEST': True,
-    'ENUM_NAME_OVERRIDES': {
-        'LevelEnum': ['High', 'Medium', 'Low'],
-        'LeadStatusEnum': ['New', 'Contacted', 'Qualified', 'Won', 'Lost'],
+    "TITLE": "LeadPilot CRM API",
+    "DESCRIPTION": "LeadPilot Backend API Documentation",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
+
+    "ENUM_NAME_OVERRIDES": {
+        "LevelEnum": ["High", "Medium", "Low"],
+        "LeadStatusEnum": [
+            "New",
+            "Contacted",
+            "Qualified",
+            "Won",
+            "Lost",
+        ],
     },
-    'TAGS': [
-        {'name': 'AI', 'description': 'Text helpers for the AI assistant: intent, urgency, sentiment, keywords, prompts.'},
-        {'name': 'Scoring', 'description': 'Lead score, category, status flow and follow-up timing.'},
-        {'name': 'Data quality', 'description': 'Clean and validate lead data before saving it.'},
-        {'name': 'Lists & reports', 'description': 'Search, sort, assign and summarise leads.'},
-        {'name': 'System', 'description': 'Health check.'},
+
+    "TAGS": [
+        {"name": "AI", "description": "AI assistant endpoints."},
+        {"name": "Scoring", "description": "Lead scoring endpoints."},
+        {"name": "Data quality", "description": "Lead validation endpoints."},
+        {"name": "Lists & reports", "description": "Lead reporting endpoints."},
+        {"name": "System", "description": "System endpoints."},
     ],
-    'SWAGGER_UI_SETTINGS': {
-        'deepLinking': True,
-        'persistAuthorization': True,
-        'displayOperationId': False,
+
+    "SWAGGER_UI_SETTINGS": {
+        "deepLinking": True,
+        "persistAuthorization": True,
+        "displayOperationId": False,
     },
 }
+

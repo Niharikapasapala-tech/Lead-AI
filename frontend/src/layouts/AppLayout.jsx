@@ -11,6 +11,7 @@ import './AppLayout.css'
 const NAV_ITEMS = [
   { to: '/app', label: 'Dashboard', end: true },
   { to: '/app/leads', label: 'Leads' },
+  { to: '/app/chat', label: 'AI chat' },
   { to: '/app/api', label: 'API reference' },
 ]
 
