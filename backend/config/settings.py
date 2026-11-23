@@ -60,6 +60,7 @@ INSTALLED_APPS = [
     'drf_spectacular',
     'api',
     'leads',
+    'validations',
 ]
 
 MIDDLEWARE = [
@@ -112,9 +113,9 @@ DATABASES = {
         "HOST": os.getenv("DATABASE_HOST"),
         "PORT": os.getenv("DATABASE_PORT", "5432"),
         "CONN_MAX_AGE": 60,
-        "OPTIONS": {
-            "sslmode": "require",
-        },
+        #"OPTIONS": {
+        #    "sslmode": "require",
+      #  },
     }
 }
 
