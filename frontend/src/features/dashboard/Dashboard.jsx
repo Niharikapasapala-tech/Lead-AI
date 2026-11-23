@@ -1,3 +1,4 @@
+
 import './DashboardPage.css'
 import { Link } from 'react-router-dom'
 
@@ -39,6 +40,8 @@ function Dashboard({
   onPageChange,
   onRowsChange,
 }) {
+  const hasNoLeads = stats.total === 0
+
   return (
     <>
       {/* Lead statistics */}
@@ -127,29 +130,52 @@ function Dashboard({
                 </li>
               ))
             ) : (
-              <li className="dash-lead">
-                No leads found.
+              <li className="dash-lead dash-empty-state">
+                {hasNoLeads ? (
+                  <div>
+                    <h3>No leads available yet</h3>
+                    <p>
+                      Add your first lead to get started.
+                    </p>
+
+                    <Link
+                      to="/app/leads"
+                      className="btn btn-primary"
+                    >
+                      Add your first lead
+                    </Link>
+                  </div>
+                ) : (
+                  <div>
+                    <h3>No matching leads found</h3>
+                    <p>
+                      Try changing your search or filter.
+                    </p>
+                  </div>
+                )}
               </li>
             )}
           </ul>
 
           {/* Pagination */}
-          <div className="dash-list-footer">
-            <ErrorBoundary name="Rows per page">
-              <RowsPerPage
-                rows={rowsPerPage}
-                onRowsChange={onRowsChange}
-              />
-            </ErrorBoundary>
+          {!hasNoLeads && displayedLeads.length > 0 && (
+            <div className="dash-list-footer">
+              <ErrorBoundary name="Rows per page">
+                <RowsPerPage
+                  rows={rowsPerPage}
+                  onRowsChange={onRowsChange}
+                />
+              </ErrorBoundary>
 
-            <ErrorBoundary name="Pagination">
-              <Pagination
-                page={page}
-                totalPages={totalPages}
-                onPageChange={onPageChange}
-              />
-            </ErrorBoundary>
-          </div>
+              <ErrorBoundary name="Pagination">
+                <Pagination
+                  page={page}
+                  totalPages={totalPages}
+                  onPageChange={onPageChange}
+                />
+              </ErrorBoundary>
+            </div>
+          )}
         </section>
 
         {/* Dashboard sidebar */}
@@ -195,17 +221,21 @@ function Dashboard({
             <h2 id="dash-followups-title">Follow-ups</h2>
 
             <div className="dash-stack">
-              {demoFollowUps.map((item) => (
-                <ErrorBoundary
-                  key={item.leadName}
-                  name="Follow-up"
-                >
-                  <FollowUpReminder
-                    leadName={item.leadName}
-                    dueDate={item.dueDate}
-                  />
-                </ErrorBoundary>
-              ))}
+              {demoFollowUps.length > 0 ? (
+                demoFollowUps.map((item) => (
+                  <ErrorBoundary
+                    key={item.leadName}
+                    name="Follow-up"
+                  >
+                    <FollowUpReminder
+                      leadName={item.leadName}
+                      dueDate={item.dueDate}
+                    />
+                  </ErrorBoundary>
+                ))
+              ) : (
+                <p>No upcoming follow-ups.</p>
+              )}
             </div>
           </section>
 

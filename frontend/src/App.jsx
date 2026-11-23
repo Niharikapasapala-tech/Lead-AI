@@ -14,6 +14,8 @@ import ValidationPage from './pages/ValidationPage.jsx'
 import LandingPage from './pages/LandingPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
+import CallbacksPage from './pages/CallbacksPage'
+import ClosingPage from './pages/ClosingPage'
 import ProfilePage from './pages/ProfilePage.jsx';
 
 const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage.jsx'))
@@ -34,6 +36,8 @@ function App() {
           <Route path="contact" element={<ContactPage />} />
           <Route path="contact/:leadId" element={<ContactPage />} />
           <Route path="validation/:leadId" element={<ValidationPage />} />
+          <Route path="callbacks" element={<CallbacksPage />} />
+          <Route path="closing" element={<ClosingPage />} />
           <Route path="profile" element={<ProfilePage />} />
 
           <Route

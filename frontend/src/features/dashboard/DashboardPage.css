@@ -206,7 +206,24 @@
   object-fit: cover;
   border: 3px solid #e5e7eb;
 }
+.dash-empty-state {
+  list-style: none;
+  text-align: center;
+  padding: 40px 20px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 180px;
+}
 
+.dash-empty-state h3 {
+  margin-bottom: 8px;
+}
+
+.dash-empty-state p {
+  color: #64748b;
+  margin-bottom: 16px;
+}
 .profile-details h3 {
   margin-bottom: 10px;
 }
