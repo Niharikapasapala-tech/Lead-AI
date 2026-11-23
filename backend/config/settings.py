@@ -114,15 +114,15 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("DATABASE_NAME"),
-        "USER": os.getenv("DATABASE_USER"),
-        "PASSWORD": os.getenv("DATABASE_PASSWORD"),
-        "HOST": os.getenv("DATABASE_HOST"),
-        "PORT": os.getenv("DATABASE_PORT", "5432"),
+        "NAME": os.getenv("DB_NAME") or os.getenv("DATABASE_NAME"),
+        "USER": os.getenv("DB_USER") or os.getenv("DATABASE_USER"),
+        "PASSWORD": os.getenv("DB_PASSWORD") or os.getenv("DATABASE_PASSWORD"),
+        "HOST": os.getenv("DB_HOST") or os.getenv("DATABASE_HOST"),
+        "PORT": os.getenv("DB_PORT") or os.getenv("DATABASE_PORT", "5432"),
         "CONN_MAX_AGE": 60,
-        # "OPTIONS": {
-        #     "sslmode": "require",
-        # },
+        "OPTIONS": {
+            "sslmode": os.getenv("DB_SSLMODE", "require"),
+        },
     }
 }
 
