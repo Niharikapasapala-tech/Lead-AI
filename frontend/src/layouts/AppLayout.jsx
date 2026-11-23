@@ -19,6 +19,7 @@ const NAV_ITEMS = [
   { to: '/app/callbacks', label: 'Callbacks / Loopbacks' },
   { to: '/app/closing', label: 'Closing' },
   { to: '/app/api', label: 'API reference' },
+  { to: '/app/profile', label: 'Profile' },
 ]
 
 const STATUS_LABEL = {
