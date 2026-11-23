@@ -6,9 +6,9 @@ from .models import Lead
 
 class LeadSerializer(serializers.ModelSerializer):
 
-    owner = serializers.UUIDField(
-        source="owner.id",
-        read_only=True
+    id = serializers.CharField(
+        source="lead_code",
+        read_only=True,
     )
 
     class Meta:
@@ -16,8 +16,6 @@ class LeadSerializer(serializers.ModelSerializer):
 
         fields = [
             "id",
-            "lead_code",
-            "owner",
             "name",
             "email",
             "phone",
@@ -36,15 +34,61 @@ class LeadSerializer(serializers.ModelSerializer):
         ]
 
         read_only_fields = [
-            "id",
-            "owner",
+            "status",
+            "score",
+            "category",
             "created_at",
             "updated_at",
         ]
 
-    def validate_score(self, value):
-        if value < 0 or value > 100:
+    def validate_phone(self, value):
+
+        digits = (
+            value.replace(" ", "")
+            .replace("-", "")
+        )
+
+        if digits.startswith("+91"):
+            digits = digits[3:]
+
+        if digits.startswith("91") and len(digits) == 12:
+            digits = digits[2:]
+
+        if value and (
+            not digits.isdigit()
+            or len(digits) != 10
+        ):
             raise serializers.ValidationError(
-                "Score must be between 0 and 100."
+                "Phone must be 10 digits."
             )
+
+        return digits
+
+    def validate_tags(self, value):
+
+        if not isinstance(value, list):
+            raise serializers.ValidationError(
+                "Tags must be a list."
+            )
+
+        if len(value) > 10:
+            raise serializers.ValidationError(
+                "Maximum 10 tags allowed."
+            )
+
+        for tag in value:
+            if not isinstance(tag, str) or len(tag) > 30:
+                raise serializers.ValidationError(
+                    "Each tag must be a string with maximum 30 characters."
+                )
+
+        return value
+
+    def validate_note(self, value):
+
+        if len(value) > 2000:
+            raise serializers.ValidationError(
+                "Note cannot exceed 2000 characters."
+            )
+
         return value

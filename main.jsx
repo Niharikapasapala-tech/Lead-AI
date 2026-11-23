@@ -1,23 +1,22 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { BrowserRouter } from "react-router-dom";
 import { ClerkProvider } from "@clerk/react";
-
-import App from "./App.jsx";
+import App from "./App";
 import "./index.css";
 
-const clerkKey =
-  import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
+const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
-if (!clerkKey) {
-  throw new Error("Clerk Publishable Key is missing. Check .env");
+if (!publishableKey) {
+  throw new Error("Add VITE_CLERK_PUBLISHABLE_KEY to your .env file");
 }
 
-ReactDOM.createRoot(
-  document.getElementById("root")
-).render(
+ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <ClerkProvider publishableKey={clerkKey}>
-      <App />
+    <ClerkProvider publishableKey={publishableKey}>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
     </ClerkProvider>
   </React.StrictMode>
 );

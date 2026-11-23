@@ -1,0 +1,73 @@
+
+.company-profile {
+  width: 100%;
+  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  font-family: Inter, system-ui, sans-serif;
+}
+
+.company-profile h3 {
+  margin: 0 0 8px;
+  color: #111827;
+  font-size: 20px;
+}
+
+.company-profile-description {
+  margin: 0 0 24px;
+  color: #6b7280;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.company-profile-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.company-profile-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.company-profile-field label {
+  color: #374151;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.company-profile-field input,
+.company-profile-field select,
+.company-profile-field textarea {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #111827;
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.company-profile-field input:focus,
+.company-profile-field select:focus,
+.company-profile-field textarea:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.company-profile-field textarea {
+  resize: vertical;
+  min-height: 100px;
+}
+
+@media (max-width: 480px) {
+  .company-profile {
+    padding: 18px;
+  }
+}

@@ -62,7 +62,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'drf_spectacular',
     'api',
-    # 'accounts', 
+    # 'accounts',
     'leads',
 ]
 # AUTH_USER_MODEL = "accounts.User"
