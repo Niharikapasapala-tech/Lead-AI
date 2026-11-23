@@ -58,3 +58,121 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== Contact page UI enhancement ===== */
+
+/* Page header */
+.contact-page__header {
+  margin-bottom: 24px;
+}
+
+.contact-page__eyebrow {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #1d4ed8;
+}
+
+.contact-page__header h1 {
+  margin: 8px 0 6px;
+  font-size: 30px;
+  font-weight: 700;
+  color: #172033;
+}
+
+.contact-page__header p {
+  margin: 0;
+  font-size: 15px;
+  color: #475569;
+}
+
+/* Lead selector card */
+.contact-lead-selector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 24px;
+  margin-bottom: 24px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.contact-lead-selector label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #172033;
+}
+
+.contact-lead-selector select {
+  flex: 1;
+  min-width: 260px;
+  max-width: 520px;
+  height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+  color: #172033;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+}
+
+.contact-lead-selector select:focus {
+  outline: none;
+  border-color: #1d4ed8;
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.15);
+}
+
+.contact-lead-selector select:disabled {
+  background: #f1f5f9;
+  cursor: not-allowed;
+}
+
+/* Empty state */
+.contact-empty-state {
+  padding: 40px 24px;
+  text-align: center;
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+}
+
+.contact-empty-state::before {
+  content: '';
+  display: block;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  background: #eff6ff;
+}
+
+.contact-empty-state h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  color: #172033;
+}
+
+.contact-empty-state p {
+  max-width: 420px;
+  margin: 0 auto;
+  font-size: 14px;
+  color: #475569;
+}
+
+.contact-lead-selector .contact-empty-state {
+  flex: 1 1 100%;
+}
+
+@media (max-width: 600px) {
+  .contact-lead-selector {
+    padding: 18px;
+  }
+
+  .contact-lead-selector select {
+    max-width: 100%;
+  }
+}
