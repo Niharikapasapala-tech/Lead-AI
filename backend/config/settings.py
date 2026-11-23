@@ -17,8 +17,8 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-ENV_FILE = BASE_DIR/ ".env"
-
+ENV_FILE = BASE_DIR / ".env"
+# print(f"Loading environment variables from {ENV_FILE}")
 load_dotenv(ENV_FILE)
 
 # Quick-start development settings - unsuitable for production
@@ -44,8 +44,11 @@ CLERK_AUTHORIZED_PARTIES = [
     for origin in os.getenv("CLERK_AUTHORIZED_PARTIES", "").split(",")
     if origin.strip()
 ]
-
-
+CORS_ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://localhost:3000",
+]
+CORS_ALLOW_CREDENTIALS = True
 # Application definition
 
 INSTALLED_APPS = [
@@ -59,9 +62,10 @@ INSTALLED_APPS = [
     'corsheaders',
     'drf_spectacular',
     'api',
+    # 'accounts',
     'leads',
 ]
-
+# AUTH_USER_MODEL = "accounts.User"
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -112,9 +116,9 @@ DATABASES = {
         "HOST": os.getenv("DATABASE_HOST"),
         "PORT": os.getenv("DATABASE_PORT", "5432"),
         "CONN_MAX_AGE": 60,
-        "OPTIONS": {
-            "sslmode": "require",
-        },
+        # "OPTIONS": {
+        #     "sslmode": "require",
+        # },
     }
 }
 
