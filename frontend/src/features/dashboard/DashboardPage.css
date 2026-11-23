@@ -277,3 +277,52 @@
 .profile-error {
   color: red;
 }
+
+.profile-card {
+  max-width: 520px;
+  padding: 16px 18px;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.profile-details {
+  flex-wrap: nowrap;
+  gap: 14px;
+  margin-top: 0;
+}
+
+.profile-image {
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+  border-width: 2px;
+}
+
+.profile-details > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-details h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.profile-details p {
+  margin: 0 0 3px;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-form {
+  gap: 8px;
+  margin-top: 0;
+}
+
+.profile-form input,
+.profile-form button {
+  height: 36px;
+  padding: 0 12px;
+}
