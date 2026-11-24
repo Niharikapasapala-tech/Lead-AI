@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import AiTypingIndicator from '../components/AiTypingIndicator.jsx'
 import { sendChatMessage } from '../api/chatbotService.js'
+import ChatMessage from '../components/chatbot/ChatMessage.jsx'
 import './ChatPage.css'
 
 const QUICK_PROMPTS = [
@@ -116,21 +117,27 @@ function ChatPage() {
               </div>
             </div>
           ) : (
+            // messages.map((message) => (
+            //   <article
+            //     key={message.id}
+            //     className={`chat-message chat-message-${message.sender}`}
+            //   >
+            //     {message.sender === 'ai' && (
+            //       <span className="chat-message-avatar" aria-hidden="true">AI</span>
+            //     )}
+            //     <div className="chat-message-content">
+            //       <span className="chat-message-author">
+            //         {message.sender === 'user' ? 'You' : 'Lead Pilot AI'}
+            //       </span>
+            //       <p>{message.text}</p>
+            //     </div>
+            //   </article>
+            // ))
             messages.map((message) => (
-              <article
+              <ChatMessage
                 key={message.id}
-                className={`chat-message chat-message-${message.sender}`}
-              >
-                {message.sender === 'ai' && (
-                  <span className="chat-message-avatar" aria-hidden="true">AI</span>
-                )}
-                <div className="chat-message-content">
-                  <span className="chat-message-author">
-                    {message.sender === 'user' ? 'You' : 'Lead Pilot AI'}
-                  </span>
-                  <p>{message.text}</p>
-                </div>
-              </article>
+                message={message}
+              />
             ))
           )}
 

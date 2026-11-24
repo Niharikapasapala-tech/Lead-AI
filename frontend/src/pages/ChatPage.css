@@ -364,6 +364,138 @@
   cursor: pointer;
 }
 
+
+/* ChatGPT-style Markdown responses */
+
+.chat-message-text {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+  font-size: 14px;
+  color: var(--text-primary, #1e293b);
+}
+
+.chat-message-text > :first-child {
+  margin-top: 0;
+}
+
+.chat-message-text > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-message-text p {
+  margin: 10px 0;
+  line-height: 1.7;
+}
+
+.chat-message-text h1,
+.chat-message-text h2,
+.chat-message-text h3,
+.chat-message-text h4 {
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 20px 0 10px;
+}
+
+.chat-message-text h1 {
+  font-size: 23px;
+}
+
+.chat-message-text h2 {
+  font-size: 20px;
+}
+
+.chat-message-text h3 {
+  font-size: 17px;
+}
+
+.chat-message-text ul,
+.chat-message-text ol {
+  padding-left: 24px;
+  margin: 10px 0;
+}
+
+.chat-message-text li {
+  margin: 5px 0;
+}
+
+.chat-message-text strong {
+  font-weight: 700;
+}
+
+.chat-message-text blockquote {
+  margin: 12px 0;
+  padding: 10px 15px;
+  border-left: 3px solid #64748b;
+  background: #f1f5f9;
+  border-radius: 4px;
+}
+
+.chat-message-text a {
+  color: #2563eb;
+  text-decoration: underline;
+}
+
+.chat-message-text table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 14px 0;
+  display: block;
+  overflow-x: auto;
+  font-size: 13px;
+}
+
+.chat-message-text th,
+.chat-message-text td {
+  padding: 9px 12px;
+  border: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.chat-message-text th {
+  background: #f1f5f9;
+  font-weight: 700;
+}
+
+.chat-message-text .chat-inline-code {
+  padding: 3px 6px;
+  background: #e2e8f0;
+  color: #be123c;
+  border-radius: 5px;
+  font-family: Consolas, monospace;
+  font-size: 13px;
+}
+
+.chat-message-text pre {
+  border-radius: 9px;
+  overflow-x: auto;
+  margin: 14px 0 !important;
+  font-size: 13px;
+}
+
+.chat-message-text pre code {
+  font-family: Consolas, monospace;
+}
+
+/* AI response width */
+
+.chat-message-ai .chat-message-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-message-ai .chat-message-text {
+  width: 100%;
+}
+
+/* User messages remain simple text */
+
+.chat-message-user .chat-message-text p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 @keyframes chatMessageIn {
   from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
