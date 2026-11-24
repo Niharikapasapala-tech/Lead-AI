@@ -2,7 +2,12 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
-from .views import LeadViewSet, FollowUpView
+from .views import (
+    CallbackDetailView,
+    CallbackListCreateView,
+    FollowUpView,
+    LeadViewSet,
+)
 
 
 router = DefaultRouter()
@@ -19,5 +24,15 @@ urlpatterns = [
         "follow-ups/",
         FollowUpView.as_view(),
         name="follow-ups",
+    ),
+    path(
+        "callbacks/",
+        CallbackListCreateView.as_view(),
+        name="callbacks",
+    ),
+    path(
+        "callbacks/<int:callback_id>/",
+        CallbackDetailView.as_view(),
+        name="callback-detail",
     ),
 ]

@@ -75,3 +75,33 @@ class Lead(models.Model):
 
     def __str__(self):
         return f"{self.lead_code} - {self.name}"
+
+
+class Callback(models.Model):
+    callback_id = models.BigAutoField(primary_key=True)
+
+    lead = models.ForeignKey(
+        Lead,
+        on_delete=models.CASCADE,
+        related_name="callbacks",
+    )
+    name = models.CharField(max_length=100)
+    company_name = models.CharField(max_length=200, null=True, blank=True)
+    email = models.EmailField()
+    phone_number = models.CharField(max_length=20)
+    callback_date = models.DateField()
+    callback_time = models.TimeField()
+    callback_reason = models.TextField(null=True, blank=True)
+    callback_status = models.CharField(
+        max_length=50,
+        default="Scheduled",
+        null=True,
+        blank=True,
+    )
+    description = models.TextField(null=True, blank=True)
+    assigned_to = models.CharField(max_length=255, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
