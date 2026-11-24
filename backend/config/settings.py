@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-ENV_FILE = BASE_DIR / ".env"
+ENV_FILE = BASE_DIR / ".env" or BASE_DIR.parent / ".env"
 # print(f"Loading environment variables from {ENV_FILE}")
 load_dotenv(ENV_FILE)
 
@@ -101,6 +101,7 @@ TEMPLATES = [
 WSGI_APPLICATION = 'config.wsgi.application'
 OPENROUTER_API_KEY=os.getenv("OPENROUTER_API_KEY")
 OPENROUTER_MODEL=os.getenv("OPENROUTER_MODEL")
+OPENROUTER_API_BASE_URL =os.getenv("OPENROUTER_API_BASE_URL")
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
