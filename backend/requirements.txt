@@ -12,3 +12,4 @@ typing_extensions==4.16.0
 drf-spectacular>=0.28.0
 clerk-backend-api
 psycopg[binary]
+requests

@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     'leads',
     'contacts',
     'validations',
+    'chatbot',
 ]
 # AUTH_USER_MODEL = "accounts.User"
 MIDDLEWARE = [
@@ -97,6 +98,11 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'config.wsgi.application'
+
+# AI chatbot (OpenRouter)
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL")
+OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL")
 
 
 # Database

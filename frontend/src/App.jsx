@@ -17,6 +17,7 @@ import NotFoundPage from './pages/NotFoundPage.jsx'
 import CallbacksPage from './pages/CallbacksPage'
 import ClosingPage from './pages/ClosingPage'
 import ProfilePage from './pages/ProfilePage.jsx';
+import ChatPage from './pages/ChatPage.jsx'
 
 const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage.jsx'))
 
@@ -39,6 +40,7 @@ function App() {
           <Route path="callbacks" element={<CallbacksPage />} />
           <Route path="closing" element={<ClosingPage />} />
           <Route path="profile" element={<ProfilePage />} />
+          <Route path="chat" element={<ChatPage />} />
 
           <Route
             path="api"
