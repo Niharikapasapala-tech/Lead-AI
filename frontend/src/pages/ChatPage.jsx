@@ -234,7 +234,7 @@ function ChatPage() {
               <span className="chat-online-label">LangGraph Memory Active</span>
             </div>
 
-            <div className="chat-header-actions">
+            {/* <div className="chat-header-actions">
               <button
                 type="button"
                 className="chat-header-new-btn"
@@ -244,7 +244,7 @@ function ChatPage() {
               >
                 + New Chat
               </button>
-            </div>
+            </div> */}
           </header>
 
           {/* Conversation history */}
