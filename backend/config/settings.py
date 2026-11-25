@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     # 'accounts',
     'leads',
     'contacts',
+    'validations',
     'closings',
 ]
 # AUTH_USER_MODEL = "accounts.User"
