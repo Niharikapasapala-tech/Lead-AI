@@ -1,388 +1,378 @@
 
 from datetime import timedelta
-import uuid
 
-from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
 
-from rest_framework import status, viewsets
+from rest_framework import status as http_status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound, ValidationError
-from rest_framework.generics import ListAPIView
-from rest_framework.parsers import MultiPartParser, FormParser
+from rest_framework.exceptions import APIException
+from rest_framework.filters import SearchFilter, OrderingFilter
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from api.models import UserProfile
-
-from .models import Lead, Status
+from .models import Lead
 from .serializers import LeadSerializer
-from .csv_utils import lead_csv_parse, lead_duplicates
-
-from drf_spectacular.utils import extend_schema
-from drf_spectacular.types import OpenApiTypes
-
-
-# --------------------------------------------------
-# 1. Get authenticated user's profile
-# --------------------------------------------------
-
-def get_clerk_profile(request):
-
-    clerk_user_id = getattr(
-        request.user,
-        "id",
-        None
-    )
-
-    if not clerk_user_id:
-        raise NotFound(
-            "Authenticated Clerk user ID not found."
-        )
-
-    try:
-        return UserProfile.objects.get(
-            clerk_id=clerk_user_id
-        )
-
-    except UserProfile.DoesNotExist:
-        raise NotFound(
-            "User profile not found. Please complete your profile first."
-        )
+from .services import (
+    next_lead_code,
+    score_and_category,
+    can_move,
+)
 
 
 # --------------------------------------------------
-# 2. Lead ViewSet
+# Pagination
+# --------------------------------------------------
+
+class LeadPagination(PageNumberPagination):
+
+    page_size = 10
+    page_size_query_param = "page_size"
+    max_page_size = 50
+
+    def get_page_size(self, request):
+
+        page_size = request.query_params.get("page_size")
+
+        if page_size is None:
+            return self.page_size
+
+        try:
+            page_size = int(page_size)
+        except (ValueError, TypeError):
+            return self.page_size
+
+        if page_size in [10, 25, 50]:
+            return page_size
+
+        return self.page_size
+
+
+# --------------------------------------------------
+# Duplicate email exception
+# --------------------------------------------------
+
+class DuplicateLeadEmail(APIException):
+
+    status_code = http_status.HTTP_409_CONFLICT
+    default_detail = "A lead with this email already exists."
+    default_code = "duplicate_email"
+
+
+# --------------------------------------------------
+# Allowed status transitions
+# --------------------------------------------------
+
+STATUS_TRANSITIONS = {
+    "New": ["Contacted"],
+    "Contacted": ["Qualified", "Lost"],
+    "Qualified": ["Won", "Lost"],
+    "Won": [],
+    "Lost": [],
+}
+
+
+# --------------------------------------------------
+# Leads API
 # --------------------------------------------------
 
 class LeadViewSet(viewsets.ModelViewSet):
 
     serializer_class = LeadSerializer
     permission_classes = [IsAuthenticated]
+
     lookup_field = "lead_code"
+    lookup_url_kwarg = "id"
+
+    pagination_class = LeadPagination
+
+    filter_backends = [
+        SearchFilter,
+        OrderingFilter,
+    ]
+
+    # Search fields from the API guide
+    search_fields = [
+        "name",
+        "email",
+        "phone",
+        "company",
+    ]
+
+    # Only allowed ordering fields from the guide
+    ordering_fields = [
+        "score",
+        "name",
+        "created_at",
+    ]
+
+    ordering = ["-created_at"]
+
+    # ----------------------------------------------
+    # Get existing UserProfile
+    # ----------------------------------------------
+
+    def get_owner_profile(self):
+
+        from api.models import UserProfile
+
+        return UserProfile.objects.get(
+            clerk_id=self.request.user.id
+        )
+
+    # ----------------------------------------------
+    # Get only the logged-in user's leads
+    # ----------------------------------------------
 
     def get_queryset(self):
 
-        profile = get_clerk_profile(self.request)
+        qs = Lead.objects.filter(
+            owner__clerk_id=self.request.user.id
+        )
 
-        return Lead.objects.filter(
-            owner=profile
-        ).order_by("-created_at")
+        category = self.request.query_params.get("category")
+        status_filter = self.request.query_params.get("status")
 
-    def generate_lead_code(self):
+        if category:
+            qs = qs.filter(category=category)
 
-        while True:
+        if status_filter:
+            qs = qs.filter(status=status_filter)
 
-            lead_code = (
-                f"LEAD-{uuid.uuid4().hex[:8].upper()}"
-            )
+        return qs
 
-            if not Lead.objects.filter(
-                lead_code=lead_code
-            ).exists():
-
-                return lead_code
+    # ----------------------------------------------
+    # Create lead
+    # POST /api/v1/leads/
+    # ----------------------------------------------
 
     def perform_create(self, serializer):
 
-        profile = get_clerk_profile(self.request)
+        owner = self.get_owner_profile()
+        data = serializer.validated_data
+
+        email = data.get("email")
+
+        # Check duplicate email for this user
+        if email and Lead.objects.filter(
+            owner=owner,
+            email__iexact=email,
+        ).exists():
+
+            raise DuplicateLeadEmail()
+
+        score, category = score_and_category(data)
 
         serializer.save(
-            owner=profile,
-            lead_code=self.generate_lead_code()
+            owner=owner,
+            lead_code=next_lead_code(),
+            score=score,
+            category=category,
         )
 
-    # --------------------------------------------------
-    # 3. Update lead status
-    # --------------------------------------------------
+    # ----------------------------------------------
+    # Update lead
+    # PATCH /api/v1/leads/{id}/
+    # ----------------------------------------------
 
-    @action(
-        detail=True,
-        methods=["post"],
-        url_path="status"
-    )
-    def update_status(self, request, lead_code=None):
+    def perform_update(self, serializer):
+
+        changed_fields = set(serializer.validated_data.keys())
+
+        lead = serializer.save()
+
+        # Recalculate only when relevant fields change
+        fields_to_recalculate = {
+            "email",
+            "phone",
+            "budget",
+            "source",
+        }
+
+        if changed_fields.intersection(fields_to_recalculate):
+
+            lead_data = {
+                "name": lead.name,
+                "email": lead.email,
+                "phone": lead.phone,
+                "company": lead.company,
+                "source": lead.source,
+                "city": lead.city,
+                "budget": lead.budget,
+            }
+
+            score, category = score_and_category(lead_data)
+
+            lead.score = score
+            lead.category = category
+
+            lead.save(
+                update_fields=[
+                    "score",
+                    "category",
+                    "updated_at",
+                ]
+            )
+
+    # ----------------------------------------------
+    # Change lead status
+    # POST /api/v1/leads/{id}/status/
+    # ----------------------------------------------
+
+    @action(detail=True, methods=["post"])
+    def status(self, request, id=None):
 
         lead = self.get_object()
 
         new_status = request.data.get("status")
 
-        valid_statuses = [
-            choice[0]
-            for choice in Status.choices
-        ]
+        if not new_status:
 
-        if new_status not in valid_statuses:
+            return Response(
+                {"detail": "Status is required."},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
 
-            raise ValidationError({
-                "status": (
-                    "Invalid status. Allowed values: "
-                    + ", ".join(valid_statuses)
-                )
-            })
+        if not can_move(lead.status, new_status):
+
+            return Response(
+                {
+                    "detail": (
+                        f"Cannot move from {lead.status} "
+                        f"to {new_status}."
+                    ),
+                    "next_options": STATUS_TRANSITIONS.get(
+                        lead.status, []
+                    ),
+                },
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
 
         lead.status = new_status
 
-        lead.save(update_fields=[
-            "status",
-            "updated_at"
-        ])
+        lead.save(
+            update_fields=[
+                "status",
+                "updated_at",
+            ]
+        )
 
         return Response(
             LeadSerializer(lead).data,
-            status=status.HTTP_200_OK
+            status=http_status.HTTP_200_OK,
         )
 
-    # --------------------------------------------------
-    # 4. Lead statistics
-    # --------------------------------------------------
+    # ----------------------------------------------
+    # Lead statistics
+    # GET /api/v1/leads/stats/
+    # ----------------------------------------------
 
-    @action(
-        detail=False,
-        methods=["get"],
-        url_path="stats"
-    )
-    def statistics(self, request):
+    @action(detail=False, methods=["get"])
+    def stats(self, request):
 
-        queryset = self.get_queryset()
+        qs = self.get_queryset()
 
-        today = timezone.localdate()
+        total = qs.count()
 
-        status_counts = {
-            item["status"]: item["count"]
-            for item in queryset.values(
-                "status"
-            ).annotate(
-                count=Count("id")
-            )
-        }
+        hot = qs.filter(category="Hot").count()
+        warm = qs.filter(category="Warm").count()
+        cold = qs.filter(category="Cold").count()
 
-        category_counts = {
-            item["category"]: item["count"]
-            for item in queryset.values(
-                "category"
-            ).annotate(
-                count=Count("id")
-            )
+        converted = qs.filter(status="Won").count()
+
+        conversion_rate = (
+            round((converted / total) * 100, 2)
+            if total > 0
+            else 0
+        )
+
+        # Aggregate in the database
+        source_counts = (
+            qs.values("source")
+            .annotate(count=Count("id"))
+            .order_by("source")
+        )
+
+        # Guide requires a JSON object, not a list
+        by_source = {
+            item["source"] or "Unknown": item["count"]
+            for item in source_counts
         }
 
         return Response({
-            "total_leads": queryset.count(),
-            "by_status": status_counts,
-            "by_category": category_counts,
-            "follow_ups_today": queryset.filter(
-                follow_up_date=today
-            ).count(),
-            "overdue_follow_ups": queryset.filter(
-                follow_up_date__lt=today
-            ).count(),
+            "total": total,
+            "hot": hot,
+            "warm": warm,
+            "cold": cold,
+            "converted": converted,
+            "conversion_rate": conversion_rate,
+            "by_source": by_source,
         })
 
-    # --------------------------------------------------
-    # 5. CSV Import
-    # --------------------------------------------------
-
-    @extend_schema(
-        operation_id="import_leads_csv",
-        summary="Import leads from CSV",
-        description=(
-            "Upload a CSV file to import leads. "
-            "The CSV must contain a name column. "
-            "Maximum file size is 5 MB."
-        ),
-        request={
-            "multipart/form-data": {
-                "type": "object",
-                "properties": {
-                    "file": {
-                        "type": "string",
-                        "format": "binary",
-                        "description": "Select a CSV file."
-                    }
-                },
-                "required": ["file"]
-            }
-        },
-        responses={
-            200: OpenApiTypes.OBJECT,
-            400: OpenApiTypes.OBJECT,
-        }
-    )
-    @action(
-        detail=False,
-        methods=["post"],
-        url_path="import",
-        parser_classes=[
-            MultiPartParser,
-            FormParser
-        ]
-    )
-    def import_csv(self, request):
-
-        profile = get_clerk_profile(request)
-
-        uploaded_file = request.FILES.get("file")
-
-        if not uploaded_file:
-            raise ValidationError({
-                "file": "Please upload a CSV file."
-            })
-
-        if not uploaded_file.name.lower().endswith(".csv"):
-            raise ValidationError({
-                "file": "Only CSV files are supported."
-            })
-
-        if uploaded_file.size > 5 * 1024 * 1024:
-            raise ValidationError({
-                "file": "Maximum CSV file size is 5 MB."
-            })
-
-        # Parse CSV using existing helper
-        rows, parsing_errors = lead_csv_parse(
-            uploaded_file
-        )
-
-        # Find duplicates using existing helper
-        duplicates = lead_duplicates(
-            rows,
-            profile
-        )
-
-        imported = []
-        failed = []
-        duplicate_rows = []
-
-        for error in parsing_errors:
-            failed.append(error)
-
-        for row in rows:
-
-            row_number = row["_row_number"]
-
-            if row_number in duplicates:
-
-                duplicate_rows.append({
-                    "row": row_number,
-                    "reasons": duplicates[row_number]
-                })
-
-                continue
-
-            # Convert comma-separated tags into a list
-            tags_value = row.get("tags", "")
-
-            if isinstance(tags_value, str):
-                row["tags"] = [
-                    tag.strip()
-                    for tag in tags_value.split(",")
-                    if tag.strip()
-                ]
-
-            row.pop("_row_number", None)
-
-            # Validate each CSV row
-            serializer = LeadSerializer(
-                data=row
-            )
-
-            if not serializer.is_valid():
-
-                failed.append({
-                    "row": row_number,
-                    "errors": serializer.errors
-                })
-
-                continue
-
-            try:
-
-                with transaction.atomic():
-
-                    lead_code = self.generate_lead_code()
-
-                    lead = serializer.save(
-                        owner=profile,
-                        lead_code=lead_code
-                    )
-
-                    imported.append({
-                        "row": row_number,
-                        "lead_code": lead.lead_code,
-                        "name": lead.name
-                    })
-
-            except Exception as exc:
-
-                failed.append({
-                    "row": row_number,
-                    "errors": str(exc)
-                })
-
-        return Response({
-            "message": "CSV import completed.",
-            "summary": {
-                "total_rows": len(rows),
-                "imported": len(imported),
-                "duplicates": len(duplicate_rows),
-                "failed": len(failed)
-            },
-            "imported": imported,
-            "duplicates": duplicate_rows,
-            "failed": failed
-        }, status=status.HTTP_200_OK)
-
 
 # --------------------------------------------------
-# 6. Follow-up list API
+# Follow-ups API
+# GET /api/v1/follow-ups/?due=today
 # --------------------------------------------------
 
-class FollowUpListAPIView(ListAPIView):
+class FollowUpView(APIView):
 
-    serializer_class = LeadSerializer
     permission_classes = [IsAuthenticated]
 
-    def get_queryset(self):
-
-        profile = get_clerk_profile(self.request)
+    def get(self, request):
 
         today = timezone.localdate()
 
-        queryset = Lead.objects.filter(
-            owner=profile,
-            follow_up_date__isnull=False
-        )
+        due = request.query_params.get("due", "today")
 
-        due = self.request.query_params.get("due")
+        qs = Lead.objects.filter(
+            owner__clerk_id=request.user.id,
+            follow_up_date__isnull=False,
+        ).exclude(
+            status__in=["Won", "Lost"]
+        )
 
         if due == "today":
 
-            queryset = queryset.filter(
+            qs = qs.filter(
                 follow_up_date=today
             )
 
         elif due == "overdue":
 
-            queryset = queryset.filter(
+            qs = qs.filter(
                 follow_up_date__lt=today
             )
 
         elif due == "week":
 
-            next_week = today + timedelta(days=7)
-
-            queryset = queryset.filter(
+            qs = qs.filter(
                 follow_up_date__gte=today,
-                follow_up_date__lte=next_week
+                follow_up_date__lte=today + timedelta(days=7),
             )
 
-        elif due is not None:
+        else:
 
-            raise ValidationError({
-                "due": (
-                    "Allowed values are today, overdue, week."
-                )
-            })
+            return Response(
+                {
+                    "detail": (
+                        "Invalid due filter. "
+                        "Use today, overdue or week."
+                    )
+                },
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
 
-        return queryset.order_by("follow_up_date")
+        qs = qs.order_by("follow_up_date")
+
+        serializer = LeadSerializer(
+            qs,
+            many=True,
+        )
+
+        return Response({
+            "count": qs.count(),
+            "results": serializer.data,
+        })

@@ -5,6 +5,3 @@ class ApiConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "api"
     verbose_name = "Lead task API"
-
-    def ready(self):
-        import api.schema

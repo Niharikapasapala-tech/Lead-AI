@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-ENV_FILE = BASE_DIR / ".env" or BASE_DIR.parent / ".env"
+ENV_FILE = BASE_DIR / ".env"
 # print(f"Loading environment variables from {ENV_FILE}")
 load_dotenv(ENV_FILE)
 
@@ -52,22 +52,21 @@ CORS_ALLOW_CREDENTIALS = True
 # Application definition
 
 INSTALLED_APPS = [
-    # Django apps
-    "django.contrib.admin",
-    "django.contrib.auth",
-    "django.contrib.contenttypes",
-    "django.contrib.sessions",
-    "django.contrib.messages",
-    "django.contrib.staticfiles",
-
-    # Third-party apps
-    "rest_framework",
-    "drf_spectacular",
-
-    # Local apps
-    "api.apps.ApiConfig",
-    "leads",
-    "chatbot",
+    'django.contrib.admin',
+    'django.contrib.auth',
+    'django.contrib.contenttypes',
+    'django.contrib.sessions',
+    'django.contrib.messages',
+    'django.contrib.staticfiles',
+    'rest_framework',
+    'corsheaders',
+    'drf_spectacular',
+    'api',
+    # 'accounts',
+    'leads',
+    'contacts',
+    'chatbot',
+ 
 ]
 # AUTH_USER_MODEL = "accounts.User"
 MIDDLEWARE = [
@@ -99,9 +98,12 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'config.wsgi.application'
-OPENROUTER_API_KEY=os.getenv("OPENROUTER_API_KEY")
-OPENROUTER_MODEL=os.getenv("OPENROUTER_MODEL")
-OPENROUTER_API_BASE_URL =os.getenv("OPENROUTER_API_BASE_URL")
+
+# AI chatbot (OpenRouter)
+OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL")
+OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL")
+
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
@@ -116,15 +118,15 @@ OPENROUTER_API_BASE_URL =os.getenv("OPENROUTER_API_BASE_URL")
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("DB_NAME") or os.getenv("DATABASE_NAME"),
-        "USER": os.getenv("DB_USER") or os.getenv("DATABASE_USER"),
-        "PASSWORD": os.getenv("DB_PASSWORD") or os.getenv("DATABASE_PASSWORD"),
-        "HOST": os.getenv("DB_HOST") or os.getenv("DATABASE_HOST"),
-        "PORT": os.getenv("DB_PORT") or os.getenv("DATABASE_PORT", "5432"),
+        "NAME": os.getenv("DATABASE_NAME"),
+        "USER": os.getenv("DATABASE_USER"),
+        "PASSWORD": os.getenv("DATABASE_PASSWORD"),
+        "HOST": os.getenv("DATABASE_HOST"),
+        "PORT": os.getenv("DATABASE_PORT", "5432"),
         "CONN_MAX_AGE": 60,
-        "OPTIONS": {
-            "sslmode": os.getenv("DB_SSLMODE", "require"),
-        },
+        # "OPTIONS": {
+        #     "sslmode": "require",
+        # },
     }
 }
 
@@ -192,37 +194,26 @@ REST_FRAMEWORK = {
 }
 
 # Swagger / OpenAPI Settings via drf-spectacular
-
 SPECTACULAR_SETTINGS = {
-    "TITLE": "LeadPilot CRM API",
-    "DESCRIPTION": "LeadPilot Backend API Documentation",
-    "VERSION": "1.0.0",
-    "SERVE_INCLUDE_SCHEMA": False,
-    "COMPONENT_SPLIT_REQUEST": True,
-
-    "ENUM_NAME_OVERRIDES": {
-        "LevelEnum": ["High", "Medium", "Low"],
-        "LeadStatusEnum": [
-            "New",
-            "Contacted",
-            "Qualified",
-            "Won",
-            "Lost",
-        ],
+    'TITLE': 'LeadPilot CRM API',
+    'DESCRIPTION': 'Lead task endpoints built by the team. Each endpoint wraps one helper from backend/lead_tasks. All task endpoints are POST with a JSON body.',
+    'VERSION': '1.0.0',
+    'SERVE_INCLUDE_SCHEMA': False,
+    'COMPONENT_SPLIT_REQUEST': True,
+    'ENUM_NAME_OVERRIDES': {
+        'LevelEnum': ['High', 'Medium', 'Low'],
+        'LeadStatusEnum': ['New', 'Contacted', 'Qualified', 'Won', 'Lost'],
     },
-
-    "TAGS": [
-        {"name": "AI", "description": "AI assistant endpoints."},
-        {"name": "Scoring", "description": "Lead scoring endpoints."},
-        {"name": "Data quality", "description": "Lead validation endpoints."},
-        {"name": "Lists & reports", "description": "Lead reporting endpoints."},
-        {"name": "System", "description": "System endpoints."},
+    'TAGS': [
+        {'name': 'AI', 'description': 'Text helpers for the AI assistant: intent, urgency, sentiment, keywords, prompts.'},
+        {'name': 'Scoring', 'description': 'Lead score, category, status flow and follow-up timing.'},
+        {'name': 'Data quality', 'description': 'Clean and validate lead data before saving it.'},
+        {'name': 'Lists & reports', 'description': 'Search, sort, assign and summarise leads.'},
+        {'name': 'System', 'description': 'Health check.'},
     ],
-
-    "SWAGGER_UI_SETTINGS": {
-        "deepLinking": True,
-        "persistAuthorization": True,
-        "displayOperationId": False,
+    'SWAGGER_UI_SETTINGS': {
+        'deepLinking': True,
+        'persistAuthorization': True,
+        'displayOperationId': False,
     },
 }
-

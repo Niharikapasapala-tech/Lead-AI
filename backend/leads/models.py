@@ -2,31 +2,30 @@
 from django.db import models
 
 
-class Status(models.TextChoices):
-    NEW = "New"
-    CONTACTED = "Contacted"
-    QUALIFIED = "Qualified"
-    WON = "Won"
-    LOST = "Lost"
-
-
-class Category(models.TextChoices):
-    HOT = "Hot"
-    WARM = "Warm"
-    COLD = "Cold"
-
-
 class Lead(models.Model):
+
+    class Status(models.TextChoices):
+        NEW = "New", "New"
+        CONTACTED = "Contacted", "Contacted"
+        QUALIFIED = "Qualified", "Qualified"
+        WON = "Won", "Won"
+        LOST = "Lost", "Lost"
+
+    class Category(models.TextChoices):
+        HOT = "Hot", "Hot"
+        WARM = "Warm", "Warm"
+        COLD = "Cold", "Cold"
 
     lead_code = models.CharField(
         max_length=14,
-        unique=True
+        unique=True,
+        editable=False,
     )
 
     owner = models.ForeignKey(
         "api.UserProfile",
         on_delete=models.CASCADE,
-        related_name="leads"
+        related_name="leads",
     )
 
     name = models.CharField(max_length=200)
@@ -38,13 +37,13 @@ class Lead(models.Model):
 
     budget = models.PositiveBigIntegerField(
         null=True,
-        blank=True
+        blank=True,
     )
 
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
-        default=Status.NEW
+        default=Status.NEW,
     )
 
     score = models.PositiveSmallIntegerField(default=0)
@@ -52,19 +51,15 @@ class Lead(models.Model):
     category = models.CharField(
         max_length=10,
         choices=Category.choices,
-        default=Category.COLD
+        default=Category.COLD,
     )
 
-    tags = models.JSONField(
-        default=list,
-        blank=True
-    )
-
+    tags = models.JSONField(default=list, blank=True)
     note = models.TextField(blank=True)
 
     follow_up_date = models.DateField(
         null=True,
-        blank=True
+        blank=True,
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -72,6 +67,11 @@ class Lead(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["owner", "status"]),
+            models.Index(fields=["owner", "category"]),
+            models.Index(fields=["owner", "follow_up_date"]),
+        ]
 
     def __str__(self):
         return f"{self.lead_code} - {self.name}"

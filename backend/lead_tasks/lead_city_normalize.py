@@ -11,9 +11,11 @@ ALIASES = {
 
 def normalize_city(city):
     cleaned = city.strip().lower()
+
     if cleaned in ALIASES:
         return ALIASES[cleaned]
-    return city.title()
+
+    return cleaned.title()
 
 
 if __name__ == "__main__":
