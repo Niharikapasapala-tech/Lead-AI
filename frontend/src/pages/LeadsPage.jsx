@@ -18,6 +18,16 @@ import Toast from '../components/Toast.jsx'
 import './LeadsPage.css'
 import '../LeadsUi.css'
 
+function MetricIcon({ children }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+      strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  )
+}
+
 export default function LeadsPage() {
   const navigate = useNavigate()
 
@@ -224,24 +234,58 @@ export default function LeadsPage() {
 
       <section className="leads-metrics" aria-label="Lead summary">
         <article>
-          <span>Total leads</span>
-          <strong>{leads.length}</strong>
-        </article>
+    <div className="lm-icon lm-blue">
+      <MetricIcon>
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </MetricIcon>
+    </div>
+    <div className="lm-body">
+      <span>Total leads</span>
+      <strong>{leads.length}</strong>
+    </div>
+  </article>
 
-        <article>
-          <span>Hot leads</span>
-          <strong>{hot}</strong>
-        </article>
+  <article>
+    <div className="lm-icon lm-red">
+      <MetricIcon>
+        <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+      </MetricIcon>
+    </div>
+    <div className="lm-body">
+      <span>Hot leads</span>
+      <strong>{hot}</strong>
+    </div>
+  </article>
 
-        <article>
-          <span>Warm leads</span>
-          <strong>{warm}</strong>
-        </article>
+  <article>
+    <div className="lm-icon lm-amber">
+      <MetricIcon>
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+      </MetricIcon>
+    </div>
+    <div className="lm-body">
+      <span>Warm leads</span>
+      <strong>{warm}</strong>
+    </div>
+  </article>
 
-        <article>
-          <span>Open follow-ups</span>
-          <strong>{due}</strong>
-        </article>
+  <article>
+    <div className="lm-icon lm-green">
+      <MetricIcon>
+        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+      </MetricIcon>
+    </div>
+    <div className="lm-body">
+      <span>Open follow-ups</span>
+      <strong>{due}</strong>
+    </div>
+  </article>
+
       </section>
 
       <section className="leads-card">

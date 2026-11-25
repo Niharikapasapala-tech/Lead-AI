@@ -1,7 +1,7 @@
 
 from rest_framework import serializers
 
-from .models import Lead
+from .models import Callback, Lead
 
 
 class LeadSerializer(serializers.ModelSerializer):
@@ -92,3 +92,40 @@ class LeadSerializer(serializers.ModelSerializer):
             )
 
         return value
+
+
+class CallbackSerializer(serializers.ModelSerializer):
+    lead_id = serializers.PrimaryKeyRelatedField(
+        source="lead",
+        queryset=Lead.objects.all(),
+    )
+    name = serializers.CharField(min_length=2, max_length=100)
+    phone_number = serializers.RegexField(
+        regex=r"^[0-9+\-\s()]+$",
+        min_length=7,
+        max_length=20,
+    )
+
+    class Meta:
+        model = Callback
+        fields = [
+            "callback_id",
+            "lead_id",
+            "name",
+            "company_name",
+            "email",
+            "phone_number",
+            "callback_date",
+            "callback_time",
+            "callback_reason",
+            "callback_status",
+            "description",
+            "assigned_to",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "callback_id",
+            "created_at",
+            "updated_at",
+        ]
