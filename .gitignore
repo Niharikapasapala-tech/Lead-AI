@@ -7,10 +7,25 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies & builds
 node_modules
 dist
 dist-ssr
 *.local
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python & Django
+__pycache__/
+*.pyc
+.venv/
+venv/
+db.sqlite3
+staticfiles/
+docs/
 
 # Editor directories and files
 .vscode/*
