@@ -1,0 +1,59 @@
+
+.research-notes {
+  padding: 24px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+.research-notes h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  color: var(--color-text);
+}
+
+.research-notes > p {
+  margin: 0 0 24px;
+  color: var(--color-muted);
+  font-size: 14px;
+}
+
+.research-notes-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.research-notes-group label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.research-notes-group textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-background);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.research-notes-group textarea:focus {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.research-notes-group textarea::placeholder {
+  color: var(--color-muted);
+}
+
+.research-notes-info {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--color-muted);
+}

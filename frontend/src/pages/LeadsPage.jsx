@@ -1,19 +1,26 @@
 
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+
 import LeadDetails from '../components/leads/LeadDetails.jsx'
 import LeadForm from '../components/leads/LeadForm.jsx'
 import LeadTable from '../components/leads/LeadTable.jsx'
+
 import {
   listLeads,
   createLead,
   updateLead,
   deleteLead,
 } from '../api/leadsService.js'
+
 import Toast from '../components/Toast.jsx'
+
 import './LeadsPage.css'
 import '../LeadsUi.css'
 
 export default function LeadsPage() {
+  const navigate = useNavigate()
+
   const [leads, setLeads] = useState([])
   const [loading, setLoading] = useState(true)
 
@@ -25,7 +32,7 @@ export default function LeadsPage() {
   const [deleting, setDeleting] = useState(null)
   const [toastMessage, setToastMessage] = useState('')
 
-  // Load leads from the service
+  // Load leads from service
   const loadLeads = async () => {
     try {
       setLoading(true)
@@ -71,8 +78,10 @@ export default function LeadsPage() {
               String(value || '').toLowerCase().includes(query)
           )
 
-        return matchesQuery &&
+        return (
+          matchesQuery &&
           (status === 'All' || lead.status === status)
+        )
       })
       .sort(
         (a, b) =>
@@ -111,6 +120,18 @@ export default function LeadsPage() {
     setViewing(null)
     setEditing(lead)
     setFormOpen(true)
+  }
+
+  // Start validation for selected lead
+  const handleStartValidation = (lead) => {
+    if (!lead?.id) {
+      setToastMessage('Unable to start validation: Lead ID is missing.')
+      return
+    }
+
+    setViewing(null)
+
+    navigate(`/app/validation/${encodeURIComponent(lead.id)}`)
   }
 
   // Delete a lead
@@ -171,7 +192,9 @@ export default function LeadsPage() {
       <header className="leads-page-heading">
         <div>
           <span className="leads-kicker">LEAD WORKSPACE</span>
+
           <h1>Leads</h1>
+
           <p>
             Manage prospects, track their status and stay on top of follow-ups.
           </p>
@@ -259,19 +282,23 @@ export default function LeadsPage() {
             onEdit={openEdit}
             onDelete={setDeleting}
             onComplete={completeFollowUp}
+            onValidate={handleStartValidation}
           />
         )}
       </section>
 
       <section className="leads-reminder-info">
         <span className="leads-reminder-icon">◷</span>
+
         <div>
           <strong>Follow-up scheduler</strong>
+
           <p>
             Checks for due follow-ups every minute while this app is open.
             Browser notifications require your permission.
           </p>
         </div>
+
         <span className="leads-reminder-state">
           Active in this session
         </span>
@@ -308,6 +335,7 @@ export default function LeadsPage() {
             aria-labelledby="delete-lead-title"
           >
             <span className="lead-delete-mark">!</span>
+
             <h2 id="delete-lead-title">Delete this lead?</h2>
 
             <p>
