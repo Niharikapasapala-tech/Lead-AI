@@ -64,6 +64,8 @@ INSTALLED_APPS = [
     'api',
     # 'accounts',
     'leads',
+    'contacts',
+ 
 ]
 # AUTH_USER_MODEL = "accounts.User"
 MIDDLEWARE = [
