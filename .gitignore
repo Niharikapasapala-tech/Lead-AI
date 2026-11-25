@@ -7,33 +7,59 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Dependencies & builds
-node_modules
-dist
-dist-ssr
+# Dependencies and build output
+node_modules/
+.pnp
+.pnp.js
+dist/
+dist-ssr/
+build/
 *.local
 
-# Environment & secrets
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.eggs/
+wheels/
+.venv/
+*/.venv/
+venv/
+env/
+ENV/
+
+# Testing and coverage
+.coverage
+.coverage.*
+coverage/
+htmlcov/
+.pytest_cache/
+.tox/
+
+# Django
+*.sqlite3
+db.sqlite3-journal
+media/
+staticfiles/
+
+# Environment variables
 .env
 .env.*
 !.env.example
-
-# Python & Django
-__pycache__/
-*.pyc
-.venv/
-venv/
-db.sqlite3
-staticfiles/
-docs/
+*/.env
 
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
-.idea
+.idea/
 .DS_Store
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
+Thumbs.db
+
