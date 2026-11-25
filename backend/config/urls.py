@@ -38,7 +38,7 @@ urlpatterns = [
     path("api/v1/", include("leads.urls")),
     path("api/", include("contacts.urls")),
     path("api/", include("validations.urls")),
-    
+    path("api/", include("closings.urls")),
 
     # OpenAPI 3 Schema & Swagger UI
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),

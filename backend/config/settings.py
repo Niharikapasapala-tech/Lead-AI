@@ -73,6 +73,7 @@ INSTALLED_APPS = [
     'leads',
     'contacts',
     'validations',
+    'closings',
     'chatbot',
 ]
 
