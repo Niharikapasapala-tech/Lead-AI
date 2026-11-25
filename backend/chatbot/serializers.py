@@ -1,25 +1,62 @@
 from rest_framework import serializers
+from .models import Conversation, ChatMessage
 
 
-class ChatHistoryMessageSerializer(serializers.Serializer):
-    role = serializers.ChoiceField(choices=("user", "assistant"))
-    content = serializers.CharField(
-        max_length=4000,
-        allow_blank=False,
-        trim_whitespace=False,
+class ChatMessageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ChatMessage
+        fields = ("id", "role", "content", "created_at")
+        read_only_fields = fields
+
+
+class ConversationListSerializer(serializers.ModelSerializer):
+    last_message = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Conversation
+        fields = ("id", "title", "created_at", "updated_at", "last_message")
+        read_only_fields = fields
+
+    def get_last_message(self, obj):
+        last = obj.messages.order_by("-created_at").first()
+        if last:
+            return {
+                "id": str(last.id),
+                "role": last.role,
+                "content": last.content[:100],
+                "created_at": last.created_at,
+            }
+        return None
+
+
+class ConversationDetailSerializer(serializers.ModelSerializer):
+    messages = ChatMessageSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = Conversation
+        fields = ("id", "title", "created_at", "updated_at", "messages")
+        read_only_fields = ("id", "created_at", "updated_at", "messages")
+
+
+class ConversationCreateUpdateSerializer(serializers.Serializer):
+    title = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=255,
+        trim_whitespace=True,
+        default="New Conversation",
     )
 
 
-class ChatRequestSerializer(serializers.Serializer):
+class ChatSendMessageSerializer(serializers.Serializer):
+    conversation_id = serializers.UUIDField(
+        required=False,
+        allow_null=True,
+        help_text="UUID of an existing conversation thread. Omit to start a new conversation.",
+    )
     message = serializers.CharField(
         required=True,
         allow_blank=False,
         max_length=4000,
         trim_whitespace=True,
-    )
-    conversation_history = ChatHistoryMessageSerializer(
-        many=True,
-        required=False,
-        allow_empty=True,
-        max_length=20,
     )

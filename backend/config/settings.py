@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-ENV_FILE = BASE_DIR / ".env"
+ENV_FILE = BASE_DIR / ".env" or BASE_DIR.parent / ".env"
 # print(f"Loading environment variables from {ENV_FILE}")
 load_dotenv(ENV_FILE)
 
@@ -101,8 +101,8 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 # AI chatbot (OpenRouter)
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
-OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL")
-OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL") or "nvidia/nemotron-3-ultra-550b-a55b:free"
+OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL") or "https://openrouter.ai/api/v1"
 
 
 # Database
@@ -118,11 +118,11 @@ OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL")
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("DATABASE_NAME"),
-        "USER": os.getenv("DATABASE_USER"),
-        "PASSWORD": os.getenv("DATABASE_PASSWORD"),
-        "HOST": os.getenv("DATABASE_HOST"),
-        "PORT": os.getenv("DATABASE_PORT", "5432"),
+        "NAME": os.getenv("DATABASE_NAME") or os.getenv("DB_NAME"),
+        "USER": os.getenv("DATABASE_USER") or os.getenv("DB_USER"),
+        "PASSWORD": os.getenv("DATABASE_PASSWORD") or os.getenv("DB_PASSWORD"),
+        "HOST": os.getenv("DATABASE_HOST") or os.getenv("DB_HOST"),
+        "PORT": os.getenv("DATABASE_PORT", "5432") or os.getenv("DB_PORT","5432"),
         "CONN_MAX_AGE": 60,
         # "OPTIONS": {
         #     "sslmode": "require",
