@@ -1,131 +1,60 @@
 
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useOutletContext } from 'react-router-dom'
-
-import AiChatBubble from '../components/AiChatBubble.jsx'
-import AiInsightCard from '../components/AiInsightCard.jsx'
-import AiQuickPrompts from '../components/AiQuickPrompts.jsx'
-import AiSuggestionBox from '../components/AiSuggestionBox.jsx'
-import AiTypingIndicator from '../components/AiTypingIndicator.jsx'
-import ContactButtons from '../components/ContactButtons.jsx'
-import FollowUpReminder from '../components/FollowUpReminder.jsx'
-import LeadFilterTabs from '../components/LeadFilterTabs.jsx'
-import LeadScoreBar from '../components/LeadScoreBar.jsx'
-import LeadSearchBox from '../components/LeadSearchBox.jsx'
-import LeadSortSelect from '../components/LeadSortSelect.jsx'
-import LeadStatsCards from '../components/LeadStatsCards.jsx'
-import LeadStatusBadge from '../components/LeadStatusBadge.jsx'
-import LeadTags from '../components/LeadTags.jsx'
-import Pagination from '../components/Pagination.jsx'
-import RowsPerPage from '../components/RowsPerPage.jsx'
-import UserAvatar from '../components/UserAvatar.jsx'
-
-import { useAuth } from '../auth/auth-context.js'
-import { demoFollowUps, demoLeads, demoStats } from '../data/demoLeads.js'
-import ErrorBoundary from '../shared/ErrorBoundary.jsx'
-
 import './DashboardPage.css'
+import { Link } from 'react-router-dom'
 
-function DashboardPage() {
-  const { user } = useAuth()
-  const { api } = useOutletContext()
+import AiChatBubble from '../../components/AiChatBubble.jsx'
+import AiInsightCard from '../../components/AiInsightCard.jsx'
+import AiQuickPrompts from '../../components/AiQuickPrompts.jsx'
+import AiSuggestionBox from '../../components/AiSuggestionBox.jsx'
+import AiTypingIndicator from '../../components/AiTypingIndicator.jsx'
+import ContactButtons from '../../components/ContactButtons.jsx'
+import FollowUpReminder from '../../components/FollowUpReminder.jsx'
+import LeadFilterTabs from '../../components/LeadFilterTabs.jsx'
+import LeadScoreBar from '../../components/LeadScoreBar.jsx'
+import LeadSearchBox from '../../components/LeadSearchBox.jsx'
+import LeadSortSelect from '../../components/LeadSortSelect.jsx'
+import LeadStatsCards from '../../components/LeadStatsCards.jsx'
+import LeadStatusBadge from '../../components/LeadStatusBadge.jsx'
+import LeadTags from '../../components/LeadTags.jsx'
+import Pagination from '../../components/Pagination.jsx'
+import RowsPerPage from '../../components/RowsPerPage.jsx'
+import UserAvatar from '../../components/UserAvatar.jsx'
 
-  // Search, filter, sorting and pagination states
-  const [searchQuery, setSearchQuery] = useState('')
-  const [activeFilter, setActiveFilter] = useState('All')
-  const [sortBy, setSortBy] = useState('Newest')
-  const [page, setPage] = useState(1)
-  const [rowsPerPage, setRowsPerPage] = useState(10)
+import { demoFollowUps } from '../../data/demoLeads.js'
+import ErrorBoundary from '../../shared/ErrorBoundary.jsx'
 
-  // Filter and sort leads
-  const displayedLeads = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase()
-
-    let leads = demoLeads.filter((lead) => {
-      const matchesSearch =
-        !query ||
-        [lead.name, lead.email].some((value) =>
-          String(value || '').toLowerCase().includes(query)
-        )
-
-      const matchesStatus =
-        activeFilter === 'All' || lead.status === activeFilter
-
-      return matchesSearch && matchesStatus
-    })
-
-    leads = [...leads]
-
-    switch (sortBy) {
-      case 'Oldest':
-        leads.sort(
-          (a, b) =>
-            new Date(a.createdAt || 0) -
-            new Date(b.createdAt || 0)
-        )
-        break
-
-      case 'Score: high to low':
-        leads.sort(
-          (a, b) => (b.score || 0) - (a.score || 0)
-        )
-        break
-
-      case 'Score: low to high':
-        leads.sort(
-          (a, b) => (a.score || 0) - (b.score || 0)
-        )
-        break
-
-      default:
-        leads.sort(
-          (a, b) =>
-            new Date(b.createdAt || 0) -
-            new Date(a.createdAt || 0)
-        )
-    }
-
-    return leads
-  }, [searchQuery, activeFilter, sortBy])
-
-  // Calculate pagination
-  const totalPages = Math.max(
-    1,
-    Math.ceil(displayedLeads.length / rowsPerPage)
-  )
-
-  const currentPage = Math.min(page, totalPages)
-
-  const paginatedLeads = displayedLeads.slice(
-    (currentPage - 1) * rowsPerPage,
-    currentPage * rowsPerPage
-  )
-
-  // Reset page when search, filter or sorting changes
-  useEffect(() => {
-    setPage(1)
-  }, [searchQuery, activeFilter, sortBy, rowsPerPage])
+function Dashboard({
+  api,
+  stats,
+  searchQuery,
+  activeFilter,
+  sortBy,
+  page,
+  rowsPerPage,
+  displayedLeads,
+  paginatedLeads,
+  totalPages,
+  onSearchChange,
+  onFilterChange,
+  onSortChange,
+  onPageChange,
+  onRowsChange,
+}) {
+  const hasNoLeads = stats.total === 0
 
   return (
-    <div className="dash">
-      <div className="dash-heading">
-        <h1>
-          Good to see you, {user?.name?.split(' ')[0] ?? 'there'}
-        </h1>
-        <p>
-          Here is what is happening with your leads. All numbers below are sample data.
-        </p>
-      </div>
-
+    <>
+      {/* Lead statistics */}
       <ErrorBoundary name="Lead stats">
         <LeadStatsCards
-          total={demoStats.total}
-          hot={demoStats.hot}
-          converted={demoStats.converted}
+          total={stats.total}
+          hot={stats.hot}
+          converted={stats.converted}
         />
       </ErrorBoundary>
 
       <div className="dash-grid">
+        {/* Leads section */}
         <section
           className="dash-panel dash-leads"
           aria-labelledby="dash-leads-title"
@@ -134,26 +63,28 @@ function DashboardPage() {
             <h2 id="dash-leads-title">Leads</h2>
           </div>
 
+          {/* Search */}
           <div className="dash-toolbar">
             <ErrorBoundary name="Search">
               <LeadSearchBox
                 query={searchQuery}
-                onSearchChange={setSearchQuery}
+                onSearchChange={onSearchChange}
               />
             </ErrorBoundary>
 
+            {/* Filter and sort */}
             <div className="dash-toolbar-row">
               <ErrorBoundary name="Filter tabs">
                 <LeadFilterTabs
                   active={activeFilter}
-                  onFilterChange={setActiveFilter}
+                  onFilterChange={onFilterChange}
                 />
               </ErrorBoundary>
 
               <ErrorBoundary name="Sort">
                 <LeadSortSelect
                   sortBy={sortBy}
-                  onSortChange={setSortBy}
+                  onSortChange={onSortChange}
                 />
               </ErrorBoundary>
             </div>
@@ -163,13 +94,17 @@ function DashboardPage() {
             Showing {paginatedLeads.length} of {displayedLeads.length} leads
           </p>
 
+          {/* Lead list */}
           <ul className="dash-lead-list">
             {paginatedLeads.length > 0 ? (
               paginatedLeads.map((lead) => (
                 <li key={lead.id} className="dash-lead">
                   <ErrorBoundary name={lead.name}>
                     <div className="dash-lead-who">
-                      <UserAvatar name={lead.name} size={40} />
+                      <UserAvatar
+                        name={lead.name}
+                        size={40}
+                      />
 
                       <div className="dash-lead-name">
                         <strong>{lead.name}</strong>
@@ -185,6 +120,7 @@ function DashboardPage() {
 
                     <div className="dash-lead-meta">
                       <LeadTags tags={lead.tags} />
+
                       <ContactButtons
                         phone={lead.phone}
                         email={lead.email}
@@ -194,31 +130,57 @@ function DashboardPage() {
                 </li>
               ))
             ) : (
-              <li className="dash-lead">
-                No leads found.
+              <li className="dash-lead dash-empty-state">
+                {hasNoLeads ? (
+                  <div>
+                    <h3>No leads available yet</h3>
+                    <p>
+                      Add your first lead to get started.
+                    </p>
+
+                    <Link
+                      to="/app/leads"
+                      className="btn btn-primary"
+                    >
+                      Add your first lead
+                    </Link>
+                  </div>
+                ) : (
+                  <div>
+                    <h3>No matching leads found</h3>
+                    <p>
+                      Try changing your search or filter.
+                    </p>
+                  </div>
+                )}
               </li>
             )}
           </ul>
 
-          <div className="dash-list-footer">
-            <ErrorBoundary name="Rows per page">
-              <RowsPerPage
-                rows={rowsPerPage}
-                onRowsChange={setRowsPerPage}
-              />
-            </ErrorBoundary>
+          {/* Pagination */}
+          {!hasNoLeads && displayedLeads.length > 0 && (
+            <div className="dash-list-footer">
+              <ErrorBoundary name="Rows per page">
+                <RowsPerPage
+                  rows={rowsPerPage}
+                  onRowsChange={onRowsChange}
+                />
+              </ErrorBoundary>
 
-            <ErrorBoundary name="Pagination">
-              <Pagination
-                page={currentPage}
-                totalPages={totalPages}
-                onPageChange={setPage}
-              />
-            </ErrorBoundary>
-          </div>
+              <ErrorBoundary name="Pagination">
+                <Pagination
+                  page={page}
+                  totalPages={totalPages}
+                  onPageChange={onPageChange}
+                />
+              </ErrorBoundary>
+            </div>
+          )}
         </section>
 
+        {/* Dashboard sidebar */}
         <div className="dash-side">
+          {/* Backend API */}
           <section
             className="dash-panel"
             aria-labelledby="dash-api-title"
@@ -243,11 +205,15 @@ function DashboardPage() {
                   : 'Checking the Django server...'}
             </p>
 
-            <Link to="/app/api" className="btn btn-primary">
+            <Link
+              to="/app/api"
+              className="btn btn-primary"
+            >
               Open API reference
             </Link>
           </section>
 
+          {/* Follow-ups */}
           <section
             className="dash-panel"
             aria-labelledby="dash-followups-title"
@@ -255,20 +221,25 @@ function DashboardPage() {
             <h2 id="dash-followups-title">Follow-ups</h2>
 
             <div className="dash-stack">
-              {demoFollowUps.map((item) => (
-                <ErrorBoundary
-                  key={item.leadName}
-                  name="Follow-up"
-                >
-                  <FollowUpReminder
-                    leadName={item.leadName}
-                    dueDate={item.dueDate}
-                  />
-                </ErrorBoundary>
-              ))}
+              {demoFollowUps.length > 0 ? (
+                demoFollowUps.map((item) => (
+                  <ErrorBoundary
+                    key={item.leadName}
+                    name="Follow-up"
+                  >
+                    <FollowUpReminder
+                      leadName={item.leadName}
+                      dueDate={item.dueDate}
+                    />
+                  </ErrorBoundary>
+                ))
+              ) : (
+                <p>No upcoming follow-ups.</p>
+              )}
             </div>
           </section>
 
+          {/* AI assistant */}
           <section
             className="dash-panel"
             aria-labelledby="dash-ai-title"
@@ -289,7 +260,7 @@ function DashboardPage() {
                 suggestions={[
                   'Send the pricing sheet',
                   'Book a demo this week',
-                  'Follow up on WhatsApp'
+                  'Follow up on WhatsApp',
                 ]}
               />
             </ErrorBoundary>
@@ -315,15 +286,15 @@ function DashboardPage() {
                 prompts={[
                   'Summarise my day',
                   'Draft a follow-up',
-                  'Who is hottest?'
+                  'Who is hottest?',
                 ]}
               />
             </ErrorBoundary>
           </section>
         </div>
       </div>
-    </div>
+    </>
   )
 }
 
-export default DashboardPage
+export default Dashboard

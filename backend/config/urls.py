@@ -36,6 +36,7 @@ urlpatterns = [
     path('api/v1/', include('api.urls')),
         
     path("api/v1/", include("leads.urls")),
+    path("api/", include("contacts.urls")),
     path("api/", include("validations.urls")),
     
 
@@ -45,4 +46,5 @@ urlpatterns = [
     path('api/swagger/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui-alt'),
     path('docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='docs'),
     path('api/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
+
 ]
