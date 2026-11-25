@@ -16,7 +16,7 @@ import LoginPage from './pages/LoginPage.jsx'
 import NotFoundPage from './pages/NotFoundPage.jsx'
 import CallbacksPage from './pages/CallbacksPage'
 import ClosingPage from './pages/ClosingPage'
-import ProfilePage from './pages/ProfilePage.jsx';
+import ProfilePage from './pages/ProfilePageUI.jsx';
 import ChatPage from './pages/ChatPage.jsx'
 
 const ApiDocsPage = lazy(() => import('./pages/ApiDocsPage.jsx'))
