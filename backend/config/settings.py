@@ -65,8 +65,8 @@ INSTALLED_APPS = [
     # 'accounts',
     'leads',
     'contacts',
+    'validations',
     'chatbot',
- 
 ]
 # AUTH_USER_MODEL = "accounts.User"
 MIDDLEWARE = [
