@@ -27,6 +27,7 @@ __pycache__/
 wheels/
 .venv/
 */.venv/
+backend/.venv/
 venv/
 env/
 ENV/
@@ -50,6 +51,7 @@ staticfiles/
 .env.*
 !.env.example
 */.env
+backend/.env
 
 # Editor directories and files
 .vscode/*
