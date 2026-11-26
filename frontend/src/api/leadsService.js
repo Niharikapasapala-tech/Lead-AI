@@ -1,5 +1,5 @@
 
-import api from './axios'
+import api from './apiClient'
 
 // Convert frontend lead fields into Django API fields.
 function mapToBackend(lead = {}) {
@@ -91,12 +91,34 @@ function mapFromBackend(lead = {}) {
     id: lead.id || lead.lead_code,
     notes: lead.note || '',
     followUpAt: lead.follow_up_date || '',
+    createdAt: lead.created_at,
+    updatedAt: lead.updated_at,
   }
 }
+// Convert UI sort/filter values into Django query params.
+function buildListParams(params = {}) {
+  const query = {}
+  const sortMap = {
+    Newest: '-created_at',
+    Oldest: 'created_at',
+    'Score: high to low': '-score',
+    'Score: low to high': 'score',
+  }
+  const categories = ['Hot', 'Warm', 'Cold']
+  const statuses = ['New', 'Contacted', 'Qualified', 'Won', 'Lost']
 
+  if (params.search) query.search = params.search
+  if (params.sort && sortMap[params.sort]) query.ordering = sortMap[params.sort]
+  if (categories.includes(params.filter)) query.category = params.filter
+  if (statuses.includes(params.filter)) query.status = params.filter
+  if (params.page) query.page = params.page
+  if (params.pageSize) query.page_size = params.pageSize
+
+  return query
+}
 // Get all leads.
 export async function listLeads(params = {}) {
-  const response = await api.get('/leads/', { params })
+  const response = await api.get('/leads/', { params: buildListParams(params) })
 
   const responseData = response.data
 
