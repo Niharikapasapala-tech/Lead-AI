@@ -1,3 +1,4 @@
+//callbackspage.jsx
 
 import { useEffect, useState } from 'react'
 import { listLeads } from '../api/leadsService.js'
@@ -120,13 +121,18 @@ function CallbacksPage() {
     try {
       setSaving(true)
       setError('')
-
-      await addCallback(selectedCustomer.leadId, {
-        step: `${contactName} Contact`,
-        date: contactDate,
-        description: description.trim(),
-        status: newStatus,
-      })
+await addCallback(selectedCustomer.leadId, {
+  name: selectedCustomer.name,
+  email: selectedCustomer.email,
+  phone_number: selectedCustomer.phone,
+  company_name: selectedCustomer.company,
+  callback_date: contactDate,
+  callback_time: '00:00:00',
+  callback_reason: description.trim(),
+  callback_status: newStatus,
+  description: description.trim(),
+  assigned_to: '',
+})
 
       await loadCustomers()
 
@@ -297,18 +303,11 @@ function CallbacksPage() {
                   />
 
                   <label>Customer Status</label>
-                  <select
-                    value={newStatus}
-                    onChange={(event) =>
-                      setNewStatus(event.target.value)
-                    }
-                  >
-                    <option value="Continuing">Continuing</option>
-                    <option value="Deal Completed">
-                      Deal Completed
-                    </option>
-                    <option value="Rejected">Rejected</option>
-                  </select>
+                <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)}>
+  <option value="Scheduled">Scheduled</option>
+  <option value="Completed">Completed</option>
+  <option value="Cancelled">Cancelled</option>
+</select>
 
                   <button
                     type="submit"

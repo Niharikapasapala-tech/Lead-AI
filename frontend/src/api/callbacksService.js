@@ -1,177 +1,80 @@
+//callbacksservice.js
+import api from './apiClient'
 
-const STORAGE_KEY = 'lead-pilot-callbacks-v1'
+const mapToBackend = (data, leadId) => ({
+  lead_id: leadId,
+  name: data.name || '',
+  company_name: data.company_name || '',
+  email: data.email || '',
+  phone_number: data.phone_number || '',
+  callback_date: data.callback_date || data.date || '',
+  callback_time: data.callback_time || '00:00:00',
+  callback_reason: data.callback_reason || data.description || '',
+  callback_status: data.callback_status || data.status || 'Scheduled',
+  description: data.description || '',
+  assigned_to: data.assigned_to || '',
+})
 
-function migrateLegacyCallbacks(data) {
-  if (Array.isArray(data)) return data
-
-  if (!data || typeof data !== 'object') return []
-
-  const migrated = []
-
-  Object.entries(data).forEach(([leadId, record]) => {
-    if (!record || typeof record !== 'object') return
-
-    const contacts = Array.isArray(record.contacts)
-      ? record.contacts
-      : []
-
-    contacts.forEach((contact, index) => {
-      migrated.push({
-        id: crypto.randomUUID(),
-        lead_id: leadId,
-        step: contact.step || `${index + 1} Contact`,
-        date: contact.date || new Date().toISOString().split('T')[0],
-        description: contact.description || '',
-        status:
-          index === contacts.length - 1
-            ? record.status || 'Continuing'
-            : 'Continuing',
-        transferredToClosing:
-          index === contacts.length - 1
-            ? Boolean(record.transferredToClosing)
-            : false,
-        transferredAt:
-          index === contacts.length - 1
-            ? record.transferredAt || null
-            : null,
-        createdAt: new Date().toISOString(),
-      })
-    })
-  })
-
-  return migrated
-}
-
-function getStoredCallbacks() {
-  try {
-    const storedData = localStorage.getItem(STORAGE_KEY)
-    if (!storedData) return []
-
-    const parsedData = JSON.parse(storedData)
-    const callbacks = migrateLegacyCallbacks(parsedData)
-
-    // Save the converted format so future reads are consistent.
-    if (!Array.isArray(parsedData)) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(callbacks))
-    }
-
-    return callbacks
-  } catch {
-    throw new Error('Unable to read callback data.')
-  }
-}
-
-function saveStoredCallbacks(callbacks) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(callbacks))
-  } catch {
-    throw new Error('Unable to save callback data.')
-  }
-}
+const mapFromBackend = (backendCallback) => ({
+  id: backendCallback.callback_id,
+  lead_id: backendCallback.lead_id,
+  name: backendCallback.name,
+  company_name: backendCallback.company_name,
+  email: backendCallback.email,
+  phone_number: backendCallback.phone_number,
+  callback_date: backendCallback.callback_date,
+  callback_time: backendCallback.callback_time,
+  callback_reason: backendCallback.callback_reason,
+  callback_status: backendCallback.callback_status,
+  description: backendCallback.description,
+  assigned_to: backendCallback.assigned_to,
+  created_at: backendCallback.created_at,
+  updated_at: backendCallback.updated_at,
+  step: backendCallback.callback_reason,
+  date: backendCallback.callback_date,
+  status: backendCallback.callback_status,
+})
 
 export async function getAllCallbacks() {
-  return getStoredCallbacks()
+  const response = await api.get('/callbacks/')
+  return response.data.map(mapFromBackend)
 }
 
 export async function getCallbacks(leadId) {
-  if (!leadId) {
-    throw new Error('Lead ID is required.')
-  }
-
-  return getStoredCallbacks().filter(
-    (callback) => String(callback.lead_id) === String(leadId)
-  )
+  if (!leadId) throw new Error('Lead ID is required.')
+  const response = await api.get('/callbacks/', { params: { lead_id: leadId } })
+  return response.data.map(mapFromBackend)
 }
 
 export async function addCallback(leadId, data) {
-  if (!leadId) {
-    throw new Error('Lead ID is required.')
-  }
-
-  if (!data?.description?.trim()) {
-    throw new Error('Conversation description is required.')
-  }
-
-  if (!data?.date) {
-    throw new Error('Contact date is required.')
-  }
-
-  const callbacks = getStoredCallbacks()
-
-  const newCallback = {
-    id: crypto.randomUUID(),
-    lead_id: String(leadId),
-    step: data.step || 'Second Contact',
-    date: data.date,
-    description: data.description.trim(),
-    status: data.status || 'Continuing',
-    transferredToClosing: false,
-    transferredAt: null,
-    createdAt: new Date().toISOString(),
-  }
-
-  callbacks.push(newCallback)
-  saveStoredCallbacks(callbacks)
-
-  return newCallback
+  if (!leadId) throw new Error('Lead ID is required.')
+  const payload = mapToBackend(data, leadId)
+  if (!payload.callback_date) throw new Error('Callback date is required.')
+  if (!payload.callback_reason?.trim()) throw new Error('Callback reason is required.')
+  const response = await api.post('/callbacks/', payload)
+  return mapFromBackend(response.data)
 }
 
 export async function updateCallback(callbackId, data) {
-  if (!callbackId) {
-    throw new Error('Callback ID is required.')
+  if (!callbackId) throw new Error('Callback ID is required.')
+  const allowedFields = ['name', 'company_name', 'email', 'phone_number', 'callback_date', 'callback_time', 'callback_reason', 'callback_status', 'description', 'assigned_to']
+  const payload = {}
+  for (const key of allowedFields) {
+    if (data[key] !== undefined) payload[key] = data[key]
   }
-
-  const callbacks = getStoredCallbacks()
-  const callbackIndex = callbacks.findIndex(
-    (callback) => callback.id === callbackId
-  )
-
-  if (callbackIndex === -1) {
-    throw new Error('Callback not found.')
-  }
-
-  callbacks[callbackIndex] = {
-    ...callbacks[callbackIndex],
-    ...data,
-    updatedAt: new Date().toISOString(),
-  }
-
-  saveStoredCallbacks(callbacks)
-  return callbacks[callbackIndex]
+  const response = await api.patch(`/callbacks/${callbackId}/`, payload)
+  return mapFromBackend(response.data)
 }
 
 export async function deleteCallback(callbackId) {
-  if (!callbackId) {
-    throw new Error('Callback ID is required.')
-  }
-
-  const callbacks = getStoredCallbacks()
-  const updatedCallbacks = callbacks.filter(
-    (callback) => callback.id !== callbackId
-  )
-
-  if (updatedCallbacks.length === callbacks.length) {
-    throw new Error('Callback not found.')
-  }
-
-  saveStoredCallbacks(updatedCallbacks)
+  if (!callbackId) throw new Error('Callback ID is required.')
+  await api.delete(`/callbacks/${callbackId}/`)
   return true
 }
 
 export async function updateCallbackStatus(callbackId, status) {
-  if (!callbackId) {
-    throw new Error('Callback ID is required.')
-  }
-
-  const allowedStatuses = [
-    'Continuing',
-    'Rejected',
-    'Deal Completed',
-  ]
-
-  if (!allowedStatuses.includes(status)) {
-    throw new Error('Invalid callback status.')
-  }
-
-  return updateCallback(callbackId, { status })
+  if (!callbackId) throw new Error('Callback ID is required.')
+  const allowedStatuses = ['Scheduled', 'Completed', 'Cancelled']
+  if (!allowedStatuses.includes(status)) throw new Error('Invalid callback status.')
+  return updateCallback(callbackId, { callback_status: status })
 }

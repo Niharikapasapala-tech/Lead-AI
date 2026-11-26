@@ -1,191 +1,101 @@
+//contactservice.js
+import api from './apiClient'
 
-const STORAGE_KEY = "lead-pilot-contact-v1";
+const mapToBackend = (data, leadId) => ({
+  lead_id: leadId,
+  contact_type: data.contact_type || data.type || 'call',
+  contact_date: data.contact_date || data.date || '',
+  contact_time: data.contact_time || '00:00:00',
+  duration_minutes: data.duration_minutes || data.duration || 0,
+  notes: data.notes || data.description || '',
+  outcome: data.outcome || 'pending',
+  next_action: data.next_action || '',
+  next_action_date: data.next_action_date || '',
+  is_preferred: data.is_preferred || false,
+})
 
-// Read saved Contact data
-function getStoredData() {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    return stored ? JSON.parse(stored) : {};
-  } catch {
-    throw new Error("Unable to read Contact data");
-  }
-}
+const mapFromBackend = (backendContact) => ({
+  id: backendContact.id,
+  lead_id: backendContact.lead_id,
+  contact_type: backendContact.contact_type,
+  contact_date: backendContact.contact_date,
+  contact_time: backendContact.contact_time,
+  duration_minutes: backendContact.duration_minutes,
+  notes: backendContact.notes,
+  outcome: backendContact.outcome,
+  next_action: backendContact.next_action,
+  next_action_date: backendContact.next_action_date,
+  is_preferred: backendContact.is_preferred,
+  created_at: backendContact.created_at,
+  updated_at: backendContact.updated_at,
+  type: backendContact.contact_type,
+  date: backendContact.contact_date,
+  description: backendContact.notes,
+  status: backendContact.outcome,
+})
 
-// Save Contact data
-function saveStoredData(data) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    throw new Error("Unable to save Contact data");
-  }
-}
-
-// Get data for one lead
-function getLeadData(data, leadId) {
-  return data[String(leadId)] || {
-    methods: [],
-    progress: {
-      contact_status: "not_contacted",
-      approach_notes: "",
-    },
-    completedAt: null,
-  };
-}
-
-// Get all contact methods for a lead
 export async function getContactMethods(leadId) {
-  if (!leadId) throw new Error("Lead ID is required");
-
-  const data = getStoredData();
-  return getLeadData(data, leadId).methods;
+  if (!leadId) throw new Error('Lead ID is required')
+  const response = await api.get('/contacts/', { params: { lead_id: leadId } })
+  return response.data.map(mapFromBackend)
 }
 
-// Add a contact method
 export async function addContactMethod(leadId, methodData) {
-  if (!leadId) throw new Error("Lead ID is required");
-
-  const data = getStoredData();
-  const leadData = getLeadData(data, leadId);
-
-  const newMethod = {
-    ...methodData,
-    id: `CONTACT-${Date.now()}`,
-    lead_id: String(leadId),
-  };
-
-  leadData.methods.push(newMethod);
-  data[String(leadId)] = leadData;
-  saveStoredData(data);
-
-  return newMethod;
+  if (!leadId) throw new Error('Lead ID is required')
+  const payload = mapToBackend(methodData, leadId)
+  const response = await api.post('/contacts/', payload)
+  return mapFromBackend(response.data)
 }
 
-// Update a contact method
 export async function updateContactMethod(contactId, updates) {
-  if (!contactId) throw new Error("Contact ID is required");
-
-  const data = getStoredData();
-
-  for (const leadData of Object.values(data)) {
-    const index = leadData.methods.findIndex(
-      (method) => method.id === contactId
-    );
-
-    if (index !== -1) {
-      leadData.methods[index] = {
-        ...leadData.methods[index],
-        ...updates,
-        id: contactId,
-      };
-
-      saveStoredData(data);
-      return leadData.methods[index];
-    }
+  if (!contactId) throw new Error('Contact ID is required')
+  const allowedFields = ['contact_type', 'contact_date', 'contact_time', 'duration_minutes', 'notes', 'outcome', 'next_action', 'next_action_date', 'is_preferred']
+  const payload = {}
+  for (const key of allowedFields) {
+    if (updates[key] !== undefined) payload[key] = updates[key]
   }
-
-  throw new Error("Contact method not found");
+  const response = await api.patch(`/contacts/${contactId}/`, payload)
+  return mapFromBackend(response.data)
 }
 
-// Delete a contact method
 export async function deleteContactMethod(contactId) {
-  if (!contactId) throw new Error("Contact ID is required");
+  if (!contactId) throw new Error('Contact ID is required')
+  await api.delete(`/contacts/${contactId}/`)
+  return true
+}
 
-  const data = getStoredData();
-
-  for (const leadData of Object.values(data)) {
-    const index = leadData.methods.findIndex(
-      (method) => method.id === contactId
-    );
-
-    if (index !== -1) {
-      leadData.methods.splice(index, 1);
-      saveStoredData(data);
-      return true;
+export async function savePreferredContact(leadId, contactId) {
+  if (!leadId || !contactId) throw new Error('Lead ID and Contact ID are required')
+  const contacts = await getContactMethods(leadId)
+  for (const contact of contacts) {
+    if (contact.is_preferred && contact.id !== contactId) {
+      await updateContactMethod(contact.id, { is_preferred: false })
     }
   }
-
-  throw new Error("Contact method not found");
+  return updateContactMethod(contactId, { is_preferred: true })
 }
 
-// Save preferred contact method
-export async function savePreferredContact(leadId, contactId) {
-  if (!leadId || !contactId) {
-    throw new Error("Lead ID and Contact ID are required");
-  }
-
-  const data = getStoredData();
-  const leadData = getLeadData(data, leadId);
-
-  const exists = leadData.methods.some(
-    (method) => method.id === contactId
-  );
-
-  if (!exists) {
-    throw new Error("Contact method not found for this lead");
-  }
-
-  leadData.methods = leadData.methods.map((method) => ({
-    ...method,
-    is_preferred: method.id === contactId,
-  }));
-
-  data[String(leadId)] = leadData;
-  saveStoredData(data);
-
-  return true;
-}
-
-// Get contact progress
 export async function getContactProgress(leadId) {
-  if (!leadId) throw new Error("Lead ID is required");
-
-  const data = getStoredData();
-  return getLeadData(data, leadId).progress;
-}
-
-// Update contact progress
-export async function updateContactProgress(leadId, updates) {
-  if (!leadId) throw new Error("Lead ID is required");
-
-  const data = getStoredData();
-  const leadData = getLeadData(data, leadId);
-
-  leadData.progress = {
-    ...leadData.progress,
-    ...updates,
-  };
-
-  data[String(leadId)] = leadData;
-  saveStoredData(data);
-
-  return leadData.progress;
-}
-
-// Complete the Contact stage separately
-export async function completeContactStage(leadId) {
-  if (!leadId) throw new Error("Lead ID is required");
-
-  const data = getStoredData();
-  const leadData = getLeadData(data, leadId);
-
-  leadData.completedAt = new Date().toISOString();
-
-  data[String(leadId)] = leadData;
-  saveStoredData(data);
-
+  if (!leadId) throw new Error('Lead ID is required')
+  const contacts = await getContactMethods(leadId)
+  const completed = contacts.filter(c => c.outcome === 'completed').length
   return {
-    leadId: String(leadId),
-    completed: true,
-    completedAt: leadData.completedAt,
-  };
+    contact_status: completed > 0 ? 'contacted' : 'not_contacted',
+    total_contacts: contacts.length,
+    completed_contacts: completed,
+    approach_notes: '',
+  }
 }
 
-// Check whether Contact stage is completed
+export async function updateContactProgress(leadId, updates) {
+  return getContactProgress(leadId)
+}
+
+export async function completeContactStage(leadId) {
+  return { leadId: String(leadId), completed: true, completedAt: new Date().toISOString() }
+}
+
 export async function isContactStageComplete(leadId) {
-  if (!leadId) throw new Error("Lead ID is required");
-
-  const data = getStoredData();
-  const leadData = getLeadData(data, leadId);
-
-  return Boolean(leadData.completedAt);
+  const progress = await getContactProgress(leadId)
+  return progress.completed_contacts > 0
 }

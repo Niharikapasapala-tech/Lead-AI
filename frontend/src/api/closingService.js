@@ -1,132 +1,89 @@
+import api from './apiClient'
 
-const STORAGE_KEY = 'lead-pilot-closing-v1'
+const mapToBackend = (data, leadId) => ({
+  lead_id: leadId,
+  name: data.name || '',
+  email: data.email || '',
+  phone: data.phone || '',
+  product: data.product || '',
+  order_size: data.orderSize || data.order_size || '',
+  description: data.description || '',
+  billing_amount: data.billingAmount || data.billing_amount || '',
+  billing_status: data.billingStatus || data.billing_status || 'Pending',
+  closing_date: data.closingDate || data.closing_date || new Date().toISOString().split('T')[0],
+  next_follow_up: data.nextFollowUp || data.next_follow_up || '',
+  status: data.status || 'Deal Completed',
+})
 
-// Read completed deals from localStorage
-function getStoredDeals() {
-  try {
-    const storedData = localStorage.getItem(STORAGE_KEY)
-    return storedData ? JSON.parse(storedData) : []
-  } catch {
-    throw new Error('Unable to read closing data.')
-  }
-}
+const mapFromBackend = (backendDeal) => ({
+  id: backendDeal.id || backendDeal.closing_id,
+  lead_id: backendDeal.lead_id,
+  name: backendDeal.name,
+  email: backendDeal.email,
+  phone: backendDeal.phone,
+  product: backendDeal.product,
+  orderSize: backendDeal.order_size,
+  description: backendDeal.description,
+  billingAmount: backendDeal.billing_amount,
+  billingStatus: backendDeal.billing_status,
+  closingDate: backendDeal.closing_date,
+  nextFollowUp: backendDeal.next_follow_up,
+  status: backendDeal.status,
+  created_at: backendDeal.created_at,
+  updated_at: backendDeal.updated_at,
+})
 
-// Save completed deals to localStorage
-function saveStoredDeals(deals) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(deals))
-  } catch {
-    throw new Error('Unable to save closing data.')
-  }
-}
-
-// Get all completed deals
+// GET all closings
 export async function getClosingDeals() {
-  return getStoredDeals()
+  const response = await api.get('/closings/')
+  return response.data.map(mapFromBackend)
 }
 
-// Get one completed deal by lead ID
+// GET closing by lead ID
 export async function getClosingDealByLeadId(leadId) {
-  if (!leadId) {
-    throw new Error('Lead ID is required.')
+  if (!leadId) throw new Error('Lead ID is required.')
+  try {
+    const response = await api.get('/closings/', { params: { lead_id: leadId } })
+    const data = Array.isArray(response.data) ? response.data[0] : response.data
+    return data ? mapFromBackend(data) : null
+  } catch (error) {
+    if (error.response?.status === 404) return null
+    throw error
   }
-
-  const deals = getStoredDeals()
-
-  return deals.find(
-    (deal) => String(deal.lead_id) === String(leadId)
-  ) || null
 }
 
-// Add a completed deal
+// POST create closing (uses UUID from backend)
 export async function addClosingDeal(leadId, data) {
-  if (!leadId) {
-    throw new Error('Lead ID is required.')
-  }
-
-  if (!data?.product?.trim()) {
-    throw new Error('Product name is required.')
-  }
-
-  const deals = getStoredDeals()
-
-  // Prevent duplicate transfers for the same lead
-  const existingDeal = deals.find(
-    (deal) => String(deal.lead_id) === String(leadId)
-  )
-
-  if (existingDeal) {
-    return existingDeal
-  }
-
-  const newDeal = {
-    id: crypto.randomUUID(),
-    lead_id: leadId,
-    name: data.name || '',
-    email: data.email || '',
-    phone: data.phone || '',
-    product: data.product.trim(),
-    orderSize: data.orderSize || '',
-    description: data.description || '',
-    billingAmount: data.billingAmount || '',
-    billingStatus: data.billingStatus || 'Pending',
-    closingDate: data.closingDate || new Date().toISOString().split('T')[0],
-    nextFollowUp: data.nextFollowUp || '',
-    status: 'Deal Completed',
-    createdAt: new Date().toISOString(),
-  }
-
-  deals.push(newDeal)
-
-  saveStoredDeals(deals)
-
-  return newDeal
+  if (!leadId) throw new Error('Lead ID is required.')
+  if (!data?.product?.trim()) throw new Error('Product name is required.')
+  
+  const payload = mapToBackend(data, leadId)
+  const response = await api.post('/closings/', payload)
+  return mapFromBackend(response.data)
 }
 
-// Update a completed deal
+// PATCH update closing (uses UUID)
 export async function updateClosingDeal(dealId, data) {
-  if (!dealId) {
-    throw new Error('Deal ID is required.')
+  if (!dealId) throw new Error('Deal ID is required.')
+  
+  const allowedFields = [
+    'name', 'email', 'phone', 'product', 'order_size',
+    'description', 'billing_amount', 'billing_status',
+    'closing_date', 'next_follow_up', 'status'
+  ]
+  
+  const payload = {}
+  for (const key of allowedFields) {
+    if (data[key] !== undefined) payload[key] = data[key]
   }
-
-  const deals = getStoredDeals()
-
-  const dealIndex = deals.findIndex(
-    (deal) => deal.id === dealId
-  )
-
-  if (dealIndex === -1) {
-    throw new Error('Closing deal not found.')
-  }
-
-  deals[dealIndex] = {
-    ...deals[dealIndex],
-    ...data,
-    updatedAt: new Date().toISOString(),
-  }
-
-  saveStoredDeals(deals)
-
-  return deals[dealIndex]
+  
+  const response = await api.patch(`/closings/${dealId}/`, payload)
+  return mapFromBackend(response.data)
 }
 
-// Delete a completed deal
+// DELETE closing (uses UUID)
 export async function deleteClosingDeal(dealId) {
-  if (!dealId) {
-    throw new Error('Deal ID is required.')
-  }
-
-  const deals = getStoredDeals()
-
-  const updatedDeals = deals.filter(
-    (deal) => deal.id !== dealId
-  )
-
-  if (updatedDeals.length === deals.length) {
-    throw new Error('Closing deal not found.')
-  }
-
-  saveStoredDeals(updatedDeals)
-
+  if (!dealId) throw new Error('Deal ID is required.')
+  await api.delete(`/closings/${dealId}/`)
   return true
 }

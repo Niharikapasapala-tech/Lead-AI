@@ -1,131 +1,88 @@
+//validationservice.js
+import api from './apiClient'
 
-const STORAGE_KEY = 'lead-pilot-validation-v1'
+const mapToBackend = (data, leadId) => ({
+  lead_id: leadId,
+  linkedin_url: data.linkedin_url || '',
+  company_website: data.company_website || '',
+  job_title: data.job_title || '',
+  industry: data.industry || '',
+  company_name: data.company?.companyName || data.company_name || '',
+  company_location: data.company?.companyLocation || data.company_location || '',
+  company_size: data.company?.companySize || data.company_size || '',
+  company_description: data.company?.companyDescription || data.company_description || '',
+  research_summary: data.research_summary || '',
+  status: data.status || 'Pending',
+})
 
-const delay = (ms = 300) =>
-  new Promise((resolve) => setTimeout(resolve, ms))
+const mapFromBackend = (backendValidation) => ({
+  id: backendValidation.id || backendValidation.validation_id,
+  lead_id: backendValidation.lead_id,
+  linkedin_url: backendValidation.linkedin_url,
+  company_website: backendValidation.company_website,
+  job_title: backendValidation.job_title,
+  industry: backendValidation.industry,
+  company: {
+    companyName: backendValidation.company_name,
+    companyLocation: backendValidation.company_location,
+    companySize: backendValidation.company_size,
+    companyDescription: backendValidation.company_description,
+  },
+  research_summary: backendValidation.research_summary,
+  status: backendValidation.status,
+  created_at: backendValidation.created_at,
+  updated_at: backendValidation.updated_at,
+})
 
-const createError = (status, message, fields = {}) => {
-  const error = new Error(message)
-  error.status = status
-  error.fields = fields
-  return error
-}
-
-const getStoredValidations = () => {
-  try {
-    const storedData = localStorage.getItem(STORAGE_KEY)
-    return storedData ? JSON.parse(storedData) : {}
-  } catch {
-    throw createError(500, 'Unable to read validation data.')
-  }
-}
-
-const saveStoredValidations = (validations) => {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(validations))
-  } catch {
-    throw createError(500, 'Unable to save validation data.')
-  }
-}
-
-const validateData = (data) => {
-  const fields = {}
-
-  if (!data.linkedin_url?.trim()) {
-    fields.linkedin_url = 'LinkedIn profile URL is required.'
-  }
-
-  if (!data.job_title?.trim()) {
-    fields.job_title = 'Job title is required.'
-  }
-
-  if (!data.industry?.trim()) {
-    fields.industry = 'Industry is required.'
-  }
-
-  if (Object.keys(fields).length > 0) {
-    throw createError(400, 'Please complete the required fields.', fields)
-  }
-}
-
+// GET validation for a lead
 export async function getValidation(leadId) {
-  await delay()
-
-  if (!leadId) {
-    throw createError(400, 'Lead ID is required.')
+  if (!leadId) throw new Error('Lead ID is required.')
+  try {
+    const response = await api.get('/validations/', { params: { lead_id: leadId } })
+    // Backend may return array or single object
+    const data = Array.isArray(response.data) ? response.data[0] : response.data
+    return data ? mapFromBackend(data) : null
+  } catch (error) {
+    if (error.response?.status === 404) return null
+    throw error
   }
-
-  const validations = getStoredValidations()
-  return validations[leadId] || null
 }
 
+// POST create validation
 export async function createValidation(leadId, data) {
-  await delay()
-
-  if (!leadId) {
-    throw createError(400, 'Lead ID is required.')
-  }
-
-  validateData(data)
-
-  const validations = getStoredValidations()
-
-  if (validations[leadId]) {
-    throw createError(409, 'Validation already exists for this lead.')
-  }
-
-  const now = new Date().toISOString()
-
-  const newValidation = {
-    lead_id: leadId,
-    linkedin_url: data.linkedin_url || '',
-    company_website: data.company_website || '',
-    job_title: data.job_title || '',
-    industry: data.industry || '',
-    company: {
-      companyName: data.company?.companyName || '',
-      companyLocation: data.company?.companyLocation || '',
-      companySize: data.company?.companySize || '',
-      companyDescription: data.company?.companyDescription || '',
-    },
-    research_summary: data.research_summary || '',
-    status: data.status || 'Pending',
-    createdAt: now,
-    updatedAt: now,
-  }
-
-  validations[leadId] = newValidation
-  saveStoredValidations(validations)
-
-  return newValidation
+  if (!leadId) throw new Error('Lead ID is required.')
+  const payload = mapToBackend(data, leadId)
+  
+  // Validate required fields
+  if (!payload.linkedin_url?.trim()) throw new Error('LinkedIn URL is required.')
+  if (!payload.job_title?.trim()) throw new Error('Job title is required.')
+  if (!payload.industry?.trim()) throw new Error('Industry is required.')
+  
+  const response = await api.post('/validations/', payload)
+  return mapFromBackend(response.data)
 }
 
+// PATCH update validation
 export async function updateValidation(leadId, data) {
-  await delay()
-
-  if (!leadId) {
-    throw createError(400, 'Lead ID is required.')
+  if (!leadId) throw new Error('Lead ID is required.')
+  
+  const allowedFields = [
+    'linkedin_url', 'company_website', 'job_title', 'industry',
+    'company_name', 'company_location', 'company_size', 'company_description',
+    'research_summary', 'status'
+  ]
+  
+  const payload = {}
+  for (const key of allowedFields) {
+    if (data[key] !== undefined) payload[key] = data[key]
   }
-
-  const validations = getStoredValidations()
-  const existingValidation = validations[leadId]
-
-  if (!existingValidation) {
-    throw createError(404, 'Validation record not found.')
+  if (data.company) {
+    if (data.company.companyName !== undefined) payload.company_name = data.company.companyName
+    if (data.company.companyLocation !== undefined) payload.company_location = data.company.companyLocation
+    if (data.company.companySize !== undefined) payload.company_size = data.company.companySize
+    if (data.company.companyDescription !== undefined) payload.company_description = data.company.companyDescription
   }
-
-  const updatedValidation = {
-    ...existingValidation,
-    ...data,
-    company: {
-      ...existingValidation.company,
-      ...(data.company || {}),
-    },
-    updatedAt: new Date().toISOString(),
-  }
-
-  validations[leadId] = updatedValidation
-  saveStoredValidations(validations)
-
-  return updatedValidation
+  
+  const response = await api.patch(`/validations/${leadId}/`, payload)
+  return mapFromBackend(response.data)
 }

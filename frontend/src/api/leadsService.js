@@ -1,103 +1,38 @@
+//leadservice.js
+import api from './apiClient'
 
-import { demoLeads } from '../data/demoLeads.js'
+const mapToBackend = (data) => ({
+  name: data.name || '',
+  email: data.email || '',
+  phone: data.phone || '',
+  company: data.company || '',
+  source: data.source || 'Website',
+  status: data.status || 'New',
+  score: data.score || 0,
+  tags: data.tags || [],
+  notes: data.notes || '',
+  follow_up_at: data.followUpAt || data.follow_up_at || '',
+  follow_up_done: data.followUpDone || data.follow_up_done || false,
+})
 
-const STORAGE_KEY = 'lead-pilot-leads-v1'
+const mapFromBackend = (backendLead) => ({
+  id: backendLead.id || backendLead.lead_id,
+  name: backendLead.name,
+  email: backendLead.email,
+  phone: backendLead.phone,
+  company: backendLead.company,
+  source: backendLead.source,
+  status: backendLead.status,
+  score: backendLead.score || 0,
+  tags: backendLead.tags || [],
+  notes: backendLead.notes,
+  followUpAt: backendLead.follow_up_at,
+  followUpDone: backendLead.follow_up_done,
+  createdAt: backendLead.created_at,
+  updatedAt: backendLead.updated_at,
+})
 
-const delay = (ms = 300) =>
-  new Promise((resolve) => setTimeout(resolve, ms))
-
-function createError(status, message, fields = {}) {
-  return { status, message, fields }
-}
-
-// Add default values to sample and stored leads
-function withDefaults(lead, index = 0) {
-  return {
-    ...lead,
-    source: lead.source || lead.tags?.[0] || 'Website',
-    notes: lead.notes || lead.tags?.slice(1).join(', ') || '',
-    followUpAt: lead.followUpAt || '',
-    followUpDone: Boolean(lead.followUpDone),
-    createdAt:
-      lead.createdAt ||
-      new Date(Date.now() - index * 86400000).toISOString(),
-  }
-}
-
-// Read leads from localStorage
-function getStoredLeads() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY)
-
-    if (saved !== null) {
-      const parsed = JSON.parse(saved)
-
-      if (!Array.isArray(parsed)) {
-        throw new Error('Stored leads data is invalid')
-      }
-
-      return parsed.map(withDefaults)
-    }
-
-    const initial = demoLeads.map(withDefaults)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(initial))
-
-    return initial
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to read leads from storage')
-  }
-}
-
-// Save leads to localStorage
-function saveStoredLeads(leads) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(leads))
-  } catch {
-    throw createError(500, 'Unable to save leads to storage')
-  }
-}
-
-// Generate the next lead ID
-function nextLeadId(leads) {
-  const highest = leads.reduce((max, lead) => {
-    const value =
-      Number(String(lead.id || '').replace(/\D/g, '')) || 0
-
-    return Math.max(max, value)
-  }, 0)
-
-  return `LEAD-${String(highest + 1).padStart(4, '0')}`
-}
-
-// Validate lead fields
-function validateLead(data) {
-  const fields = {}
-
-  if (!String(data.name || '').trim()) {
-    fields.name = 'Name is required'
-  }
-
-  if (!String(data.email || '').trim()) {
-    fields.email = 'Email is required'
-  } else if (
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())
-  ) {
-    fields.email = 'Enter a valid email address'
-  }
-
-  if (!String(data.phone || '').trim()) {
-    fields.phone = 'Phone number is required'
-  } else if (!/^\d{10}$/.test(data.phone.trim())) {
-    fields.phone = 'Phone number must contain 10 digits'
-  }
-
-  if (Object.keys(fields).length > 0) {
-    throw createError(400, 'Please check the entered details', fields)
-  }
-}
-
-// 1. List leads with search, filter, sorting and pagination
+// GET list leads with filters
 export async function listLeads({
   search = '',
   status = 'All',
@@ -105,172 +40,65 @@ export async function listLeads({
   page = 1,
   pageSize = 10,
 } = {}) {
-  await delay()
+  const params = new URLSearchParams()
+  if (search) params.append('search', search)
+  if (status !== 'All') params.append('status', status)
+  if (sort) params.append('sort', sort)
+  params.append('page', page)
+  params.append('page_size', pageSize)
 
-  try {
-    let leads = getStoredLeads()
-    const query = String(search).trim().toLowerCase()
-
-    if (query) {
-      leads = leads.filter((lead) =>
-        [lead.name, lead.email, lead.phone, lead.company].some(
-          (value) =>
-            String(value || '').toLowerCase().includes(query)
-        )
-      )
-    }
-
-    if (status !== 'All') {
-      leads = leads.filter((lead) => lead.status === status)
-    }
-
-    leads = [...leads]
-
-    switch (sort) {
-      case 'Oldest':
-        leads.sort(
-          (a, b) =>
-            new Date(a.createdAt || 0) -
-            new Date(b.createdAt || 0)
-        )
-        break
-
-      case 'Score: high to low':
-        leads.sort((a, b) => (b.score || 0) - (a.score || 0))
-        break
-
-      case 'Score: low to high':
-        leads.sort((a, b) => (a.score || 0) - (b.score || 0))
-        break
-
-      default:
-        leads.sort(
-          (a, b) =>
-            new Date(b.createdAt || 0) -
-            new Date(a.createdAt || 0)
-        )
-    }
-
-    const total = leads.length
-    const safePageSize = Math.max(1, Number(pageSize) || 10)
-    const totalPages = Math.ceil(total / safePageSize)
-
-    const safePage = Math.max(
-      1,
-      Math.min(Number(page) || 1, Math.max(1, totalPages))
-    )
-
-    const start = (safePage - 1) * safePageSize
-
-    return {
-      items: leads.slice(start, start + safePageSize),
-      total,
-    }
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to load leads')
+  const response = await api.get(`/leads/?${params.toString()}`)
+  // Backend should return { items: [], total: number }
+  return {
+    items: (response.data.items || response.data).map(mapFromBackend),
+    total: response.data.total || (response.data.items ? response.data.items.length : response.data.length),
   }
 }
 
-// 2. Get one lead by ID
+// GET single lead
 export async function getLead(id) {
-  await delay()
-
-  try {
-    const lead = getStoredLeads().find((item) => item.id === id)
-
-    if (!lead) {
-      throw createError(404, 'Lead not found')
-    }
-
-    return lead
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to get lead')
-  }
+  if (!id) throw new Error('Lead ID is required.')
+  const response = await api.get(`/leads/${id}/`)
+  return mapFromBackend(response.data)
 }
 
-// 3. Create a new lead
+// POST create lead
 export async function createLead(data) {
-  await delay()
-
-  try {
-    validateLead(data)
-
-    const leads = getStoredLeads()
-    const now = new Date().toISOString()
-
-    const newLead = {
-      ...withDefaults(data),
-      id: nextLeadId(leads),
-      createdAt: now,
-      updatedAt: now,
-      score: data.score ?? 0,
-      tags: data.tags ?? [],
-      followUpDone: Boolean(data.followUpDone),
-    }
-
-    saveStoredLeads([newLead, ...leads])
-
-    return newLead
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to create lead')
-  }
+  const payload = mapToBackend(data)
+  
+  // Validate required fields
+  if (!payload.name?.trim()) throw new Error('Name is required')
+  if (!payload.email?.trim()) throw new Error('Email is required')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) throw new Error('Invalid email')
+  if (!payload.phone?.trim()) throw new Error('Phone is required')
+  if (!/^\d{10}$/.test(payload.phone)) throw new Error('Phone must be 10 digits')
+  
+  const response = await api.post('/leads/', payload)
+  return mapFromBackend(response.data)
 }
 
-// 4. Update an existing lead
+// PATCH update lead
 export async function updateLead(id, data) {
-  await delay()
-
-  try {
-    const leads = getStoredLeads()
-    const index = leads.findIndex((item) => item.id === id)
-
-    if (index === -1) {
-      throw createError(404, 'Lead not found')
-    }
-
-    const updatedData = {
-      ...leads[index],
-      ...data,
-    }
-
-    validateLead(updatedData)
-
-    const updatedLead = {
-      ...updatedData,
-      id,
-      updatedAt: new Date().toISOString(),
-    }
-
-    leads[index] = updatedLead
-    saveStoredLeads(leads)
-
-    return updatedLead
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to update lead')
+  if (!id) throw new Error('Lead ID is required.')
+  
+  const allowedFields = [
+    'name', 'email', 'phone', 'company', 'source',
+    'status', 'score', 'tags', 'notes',
+    'follow_up_at', 'follow_up_done'
+  ]
+  
+  const payload = {}
+  for (const key of allowedFields) {
+    if (data[key] !== undefined) payload[key] = data[key]
   }
+  
+  const response = await api.patch(`/leads/${id}/`, payload)
+  return mapFromBackend(response.data)
 }
 
-// 5. Delete a lead
+// DELETE lead
 export async function deleteLead(id) {
-  await delay()
-
-  try {
-    const leads = getStoredLeads()
-    const exists = leads.some((item) => item.id === id)
-
-    if (!exists) {
-      throw createError(404, 'Lead not found')
-    }
-
-    saveStoredLeads(leads.filter((item) => item.id !== id))
-
-    return
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to delete lead')
-  }
+  if (!id) throw new Error('Lead ID is required.')
+  await api.delete(`/leads/${id}/`)
+  return true
 }
