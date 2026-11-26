@@ -1,104 +1,171 @@
-//leadservice.js
-import api from './apiClient'
 
-const mapToBackend = (data) => ({
-  name: data.name || '',
-  email: data.email || '',
-  phone: data.phone || '',
-  company: data.company || '',
-  source: data.source || 'Website',
-  status: data.status || 'New',
-  score: data.score || 0,
-  tags: data.tags || [],
-  notes: data.notes || '',
-  follow_up_at: data.followUpAt || data.follow_up_at || '',
-  follow_up_done: data.followUpDone || data.follow_up_done || false,
-})
+import api from './axios'
 
-const mapFromBackend = (backendLead) => ({
-  id: backendLead.id || backendLead.lead_id,
-  name: backendLead.name,
-  email: backendLead.email,
-  phone: backendLead.phone,
-  company: backendLead.company,
-  source: backendLead.source,
-  status: backendLead.status,
-  score: backendLead.score || 0,
-  tags: backendLead.tags || [],
-  notes: backendLead.notes,
-  followUpAt: backendLead.follow_up_at,
-  followUpDone: backendLead.follow_up_done,
-  createdAt: backendLead.created_at,
-  updatedAt: backendLead.updated_at,
-})
+// Convert frontend lead fields into Django API fields.
+function mapToBackend(lead = {}) {
+  const data = {}
 
-// GET list leads with filters
-export async function listLeads({
-  search = '',
-  status = 'All',
-  sort = 'Newest',
-  page = 1,
-  pageSize = 10,
-} = {}) {
-  const params = new URLSearchParams()
-  if (search) params.append('search', search)
-  if (status !== 'All') params.append('status', status)
-  if (sort) params.append('sort', sort)
-  params.append('page', page)
-  params.append('page_size', pageSize)
+  // Copy only fields that were actually provided.
+  const fieldMap = {
+    name: 'name',
+    email: 'email',
+    phone: 'phone',
+    company: 'company',
+    source: 'source',
+    city: 'city',
+    budget: 'budget',
+    tags: 'tags',
+    notes: 'note',
+    note: 'note',
+  }
 
-  const response = await api.get(`/leads/?${params.toString()}`)
-  // Backend should return { items: [], total: number }
+  Object.entries(fieldMap).forEach(([frontendKey, backendKey]) => {
+    if (
+      Object.prototype.hasOwnProperty.call(lead, frontendKey) &&
+      lead[frontendKey] !== undefined
+    ) {
+      data[backendKey] = lead[frontendKey]
+    }
+  })
+
+  // Support both followUpAt and followUpDate.
+  if (
+    Object.prototype.hasOwnProperty.call(lead, 'followUpAt') ||
+    Object.prototype.hasOwnProperty.call(lead, 'followUpDate') ||
+    Object.prototype.hasOwnProperty.call(lead, 'follow_up_date')
+  ) {
+    const dateValue =
+      lead.followUpAt ??
+      lead.followUpDate ??
+      lead.follow_up_date
+
+    data.follow_up_date = formatDateForBackend(dateValue)
+  }
+
+  return data
+}
+
+// Django DateField requires YYYY-MM-DD.
+function formatDateForBackend(value) {
+  if (!value) return null
+
+  // Handle JavaScript Date objects without UTC date shifting.
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) {
+      throw new Error('Invalid follow-up date.')
+    }
+
+    const year = value.getFullYear()
+    const month = String(value.getMonth() + 1).padStart(2, '0')
+    const day = String(value.getDate()).padStart(2, '0')
+
+    return `${year}-${month}-${day}`
+  }
+
+  const dateString = String(value).trim()
+
+  // Already YYYY-MM-DD or an ISO date-time string.
+  if (/^\d{4}-\d{2}-\d{2}/.test(dateString)) {
+    return dateString.slice(0, 10)
+  }
+
+  // Support DD/MM/YYYY.
+  const indianDateMatch = dateString.match(
+    /^(\d{2})\/(\d{2})\/(\d{4})$/
+  )
+
+  if (indianDateMatch) {
+    const [, day, month, year] = indianDateMatch
+    return `${year}-${month}-${day}`
+  }
+
+  throw new Error(
+    'Invalid follow-up date. Expected YYYY-MM-DD.'
+  )
+}
+
+// Convert Django response fields into frontend fields.
+function mapFromBackend(lead = {}) {
   return {
-    items: (response.data.items || response.data).map(mapFromBackend),
-    total: response.data.total || (response.data.items ? response.data.items.length : response.data.length),
+    ...lead,
+    id: lead.id || lead.lead_code,
+    notes: lead.note || '',
+    followUpAt: lead.follow_up_date || '',
   }
 }
 
-// GET single lead
+// Get all leads.
+export async function listLeads(params = {}) {
+  const response = await api.get('/leads/', { params })
+
+  const responseData = response.data
+
+  let leads = []
+
+  if (Array.isArray(responseData)) {
+    leads = responseData
+  } else if (Array.isArray(responseData?.items)) {
+    leads = responseData.items
+  } else if (Array.isArray(responseData?.results)) {
+    leads = responseData.results
+  }
+
+  return {
+    items: leads.map(mapFromBackend),
+    total:
+      responseData?.total ??
+      responseData?.count ??
+      leads.length,
+  }
+}
+
+// Get one lead.
 export async function getLead(id) {
-  if (!id) throw new Error('Lead ID is required.')
-  const response = await api.get(`/leads/${id}/`)
-  return mapFromBackend(response.data)
-}
-
-// POST create lead
-export async function createLead(data) {
-  const payload = mapToBackend(data)
-  
-  // Validate required fields
-  if (!payload.name?.trim()) throw new Error('Name is required')
-  if (!payload.email?.trim()) throw new Error('Email is required')
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email)) throw new Error('Invalid email')
-  if (!payload.phone?.trim()) throw new Error('Phone is required')
-  if (!/^\d{10}$/.test(payload.phone)) throw new Error('Phone must be 10 digits')
-  
-  const response = await api.post('/leads/', payload)
-  return mapFromBackend(response.data)
-}
-
-// PATCH update lead
-export async function updateLead(id, data) {
-  if (!id) throw new Error('Lead ID is required.')
-  
-  const allowedFields = [
-    'name', 'email', 'phone', 'company', 'source',
-    'status', 'score', 'tags', 'notes',
-    'follow_up_at', 'follow_up_done'
-  ]
-  
-  const payload = {}
-  for (const key of allowedFields) {
-    if (data[key] !== undefined) payload[key] = data[key]
+  if (!id) {
+    throw new Error('Lead ID is required.')
   }
-  
-  const response = await api.patch(`/leads/${id}/`, payload)
+
+  const response = await api.get(`/leads/${id}/`)
+
   return mapFromBackend(response.data)
 }
 
-// DELETE lead
+// Create a lead.
+export async function createLead(leadData) {
+  if (!leadData?.name?.trim()) {
+    throw new Error('Lead name is required.')
+  }
+
+  const payload = mapToBackend(leadData)
+
+  const response = await api.post('/leads/', payload)
+
+  return mapFromBackend(response.data)
+}
+
+// Update an existing lead.
+export async function updateLead(id, updates) {
+  if (!id) {
+    throw new Error('Lead ID is required.')
+  }
+
+  const payload = mapToBackend(updates)
+
+  const response = await api.patch(
+    `/leads/${id}/`,
+    payload
+  )
+
+  return mapFromBackend(response.data)
+}
+
+// Delete a lead.
 export async function deleteLead(id) {
-  if (!id) throw new Error('Lead ID is required.')
+  if (!id) {
+    throw new Error('Lead ID is required.')
+  }
+
   await api.delete(`/leads/${id}/`)
+
   return true
 }
