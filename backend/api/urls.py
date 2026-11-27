@@ -16,6 +16,6 @@ urlpatterns = [
     path("", include("closings.urls")),
 
     # Chatbot API
-    path("", include("chatbot.urls")),
+    path("chatbot/", include("chatbot.urls")),
 
 ]
