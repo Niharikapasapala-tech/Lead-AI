@@ -1,13 +1,21 @@
-from django.urls import include, path
 
-from .endpoints import ENDPOINTS
-from .views import HealthView, MeAPIView, build_view
-
-app_name = "api"
+from django.urls import path, include
 
 urlpatterns = [
-    path("health/", HealthView.as_view(), name="health"),
-    *[path(f"{spec.path}/", build_view(spec).as_view(), name=spec.name) for spec in ENDPOINTS],
-    path("me/", MeAPIView.as_view(), name="me"),
-    path("chatbot/", include("chatbot.urls", namespace="chatbot")),
+
+    # Leads API
+    path("", include("leads.urls")),
+
+    # Contacts API
+    path("", include("contacts.urls")),
+
+    # Validations API
+    path("", include("validations.urls")),
+
+    # Closings API
+    path("", include("closings.urls")),
+
+    # Chatbot API
+    path("", include("chatbot.urls")),
+
 ]

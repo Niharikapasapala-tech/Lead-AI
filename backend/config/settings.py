@@ -21,7 +21,7 @@ ENV_FILE = BASE_DIR / ".env"
 load_dotenv(ENV_FILE)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
+DEBUG =True
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
@@ -75,6 +75,7 @@ INSTALLED_APPS = [
     'validations',
     'closings',
     'chatbot',
+
 ]
 
 MIDDLEWARE = [
