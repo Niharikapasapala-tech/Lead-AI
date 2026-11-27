@@ -118,8 +118,12 @@ OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL") or "https://openr
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
+# Supports both DB_* and DATABASE_* env var naming conventions.
 
-DATABASE_HOST = os.getenv("DATABASE_HOST", "").strip()
+def _db_env(key: str, default: str = "") -> str:
+    return os.getenv(f"DATABASE_{key}") or os.getenv(f"DB_{key}") or default
+
+DATABASE_HOST = _db_env("HOST", "").strip()
 
 if not DATABASE_HOST:
     DATABASES = {
@@ -132,17 +136,27 @@ else:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.getenv("DATABASE_NAME"),
-            "USER": os.getenv("DATABASE_USER"),
-            "PASSWORD": os.getenv("DATABASE_PASSWORD"),
+            "NAME": _db_env("NAME"),
+            "USER": _db_env("USER"),
+            "PASSWORD": _db_env("PASSWORD"),
             "HOST": DATABASE_HOST,
-            "PORT": os.getenv("DATABASE_PORT", "5432"),
+            "PORT": _db_env("PORT", "5432"),
             "CONN_MAX_AGE": 60,
             "OPTIONS": {
-                "sslmode": "require",
+                "sslmode": _db_env("SSLMODE", "require"),
             },
         }
     }
+
+
+# Cache backend (used by DRF throttling). LocMemCache is fine for local
+# dev / single-worker deployments. For production with multiple workers,
+# switch to Redis (django-redis) so throttle counters are shared.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    }
+}
 
 
 # Password validation
@@ -198,6 +212,11 @@ REST_FRAMEWORK = {
 
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
+    ],
+
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.UserRateThrottle",
+        "rest_framework.throttling.AnonRateThrottle",
     ],
 
     "DEFAULT_THROTTLE_RATES": {

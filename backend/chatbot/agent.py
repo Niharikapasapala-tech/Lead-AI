@@ -23,6 +23,7 @@ GENERAL BEHAVIOR:
 - Maintain a friendly, supportive, and professional tone.
 - When drafting outreach templates, include clear placeholders like [Lead Name], [Company], [Pain Point].
 - Remember details shared earlier in the conversation (such as company name, target audience, and preferred strategies) to give context-aware responses.
+- Use the USER MEMORY section (when present) to recall facts and preferences about the logged-in user across ALL of their conversations, not just the current thread. Reference them naturally (e.g. the user's company, industry, or preferred outreach tone).
 
 SAFETY & GUARDRAILS:
 - Do not facilitate illegal activities, spamming, harassment, or unauthorized access.
@@ -35,6 +36,9 @@ SAFETY & GUARDRAILS:
 def get_postgres_conn_string() -> str:
     """
     Constructs the PostgreSQL connection string from Django settings.
+
+    Uses psycopg3-compatible parameters only (langgraph-checkpoint-postgres
+    uses psycopg3, which does not accept ``prepare_threshold``).
     """
     db_config = settings.DATABASES.get("default", {})
     user = db_config.get("USER", "postgres")
@@ -44,7 +48,11 @@ def get_postgres_conn_string() -> str:
     name = db_config.get("NAME", "postgres")
     sslmode = db_config.get("OPTIONS", {}).get("sslmode", "require")
 
-    return f"postgresql://{user}:{password}@{host}:{port}/{name}?sslmode={sslmode}"
+    params = [f"sslmode={sslmode}", "application_name=leadpilot_chatbot"]
+    return (
+        f"postgresql://{user}:{password}@{host}:{port}/{name}"
+        f"?{'&'.join(params)}"
+    )
 
 
 def get_llm():
@@ -74,9 +82,13 @@ def get_llm():
     )
 
 
-def create_lead_pilot_graph(checkpointer: PostgresSaver):
+def create_lead_pilot_graph(checkpointer: PostgresSaver, user_context: str = ""):
     """
     Compiles a LangGraph StateGraph equipped with the PostgreSQL checkpointer.
+
+    `user_context` is cross-conversation memory for the logged-in user
+    (facts/preferences/summary) and is injected into every system prompt so
+    the assistant remembers the user across all conversations.
     """
     llm = get_llm()
 
@@ -84,6 +96,14 @@ def create_lead_pilot_graph(checkpointer: PostgresSaver):
         system_message = SystemMessage(content=SYSTEM_PROMPT)
         # Prepend system message to state messages
         messages = [system_message] + list(state["messages"])
+        # Inject cross-conversation user memory right after the system prompt
+        if user_context:
+            messages.insert(
+                1,
+                SystemMessage(
+                    content=f"USER MEMORY (remember across all conversations): {user_context}"
+                ),
+            )
         response = llm.invoke(messages)
         return {"messages": [response]}
 
@@ -95,16 +115,17 @@ def create_lead_pilot_graph(checkpointer: PostgresSaver):
     return workflow.compile(checkpointer=checkpointer)
 
 
-def execute_turn(thread_id: str, message: str) -> str:
+def execute_turn(thread_id: str, message: str, user_context: str = "") -> str:
     """
     Executes a single turn of conversation in the LangGraph workflow.
     Automatically retrieves past memory from PostgreSQL using thread_id,
-    generates the AI response, and checkpoints the updated state.
+    injects cross-conversation user memory, generates the AI response, and
+    checkpoints the updated state.
     """
     conn_str = get_postgres_conn_string()
 
     with PostgresSaver.from_conn_string(conn_str) as checkpointer:
-        graph = create_lead_pilot_graph(checkpointer)
+        graph = create_lead_pilot_graph(checkpointer, user_context=user_context)
 
         config = {"configurable": {"thread_id": str(thread_id)}}
         result = graph.invoke(
@@ -124,3 +145,64 @@ def execute_turn(thread_id: str, message: str) -> str:
             return "".join(text_blocks).strip()
 
         return str(content).strip()
+
+
+def extract_user_facts(message: str) -> dict:
+    """
+    Uses the LLM to extract sales-relevant facts about the user from a
+    message. Returns a dict of key-value facts (e.g. company, industry,
+    role, target_audience, preferred_tone). Returns an empty dict when no
+    facts are found or extraction fails. No regex is involved.
+    """
+    try:
+        llm = get_llm()
+    except Exception:
+        return {}
+
+    extraction_prompt = f"""
+You extract facts about a user from their message.
+
+TASK: Read the user's message below and extract ONLY facts the user explicitly
+shared about themselves or their business. Return a flat JSON object with
+string values. Use these keys when applicable: name, company, industry, role,
+target_audience, pain_points, preferred_outreach_tone, location, team_size.
+
+RULES:
+- Output ONLY valid JSON, no markdown fences, no explanations.
+- Do not infer or guess. Only include what is explicitly stated.
+- Do not extract secrets, API keys, passwords, or credentials.
+- If no facts are found, return {{}}.
+- Keep values short (max ~100 chars).
+
+USER MESSAGE: {message}
+
+JSON:
+"""
+
+    try:
+        response = llm.invoke([
+            SystemMessage(content="You output only valid JSON."),
+            HumanMessage(content=extraction_prompt),
+        ])
+        content = response.content
+        if isinstance(content, list):
+            content = "".join(
+                b.get("text", "") if isinstance(b, dict) else str(b)
+                for b in content
+            )
+        import json
+        extracted = json.loads(content.strip())
+        if not isinstance(extracted, dict):
+            return {}
+        # Sanitize: keep only string values, drop anything unsafe
+        safe = {}
+        for k, v in extracted.items():
+            if isinstance(v, str) and v.strip() and len(v) <= 200:
+                key = str(k).strip().lower().replace(" ", "_")
+                if key and not any(
+                    bad in key for bad in ("secret", "key", "password", "token", "api")
+                ):
+                    safe[key] = v.strip()
+        return safe
+    except Exception:
+        return {}

@@ -4,6 +4,7 @@ from .views import (
     ConversationListCreateView,
     ConversationDetailView,
     ChatAPIView,
+    UserProfileView,
 )
 
 app_name = "chatbot"
@@ -11,6 +12,7 @@ app_name = "chatbot"
 urlpatterns = [
     path("health/", ChatbotHealthCheckView.as_view(), name="health-check"),
     path("chat/", ChatAPIView.as_view(), name="chat"),
+    path("me/", UserProfileView.as_view(), name="user-profile"),
     path("conversations/", ConversationListCreateView.as_view(), name="conversation-list-create"),
     path(
         "conversations/<uuid:conversation_id>/",

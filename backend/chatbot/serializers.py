@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Conversation, ChatMessage
+from .models import Conversation, ChatMessage, UserProfile
 
 
 class ChatMessageSerializer(serializers.ModelSerializer):
@@ -60,3 +60,10 @@ class ChatSendMessageSerializer(serializers.Serializer):
         max_length=4000,
         trim_whitespace=True,
     )
+
+
+class UserProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = UserProfile
+        fields = ("user_id", "facts", "preferences", "memory_summary", "updated_at")
+        read_only_fields = ("user_id", "updated_at")

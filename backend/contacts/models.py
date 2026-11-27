@@ -1,5 +1,4 @@
 from django.db import models
-from .models import ContactMethod
 
 
 class ContactMethod(models.Model):
