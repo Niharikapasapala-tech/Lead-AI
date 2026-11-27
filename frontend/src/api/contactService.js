@@ -1,66 +1,57 @@
-//contactservice.js
+// contactService.js
 import api from './apiClient'
 
-const mapToBackend = (data, leadId) => ({
+// ---------------- Contact methods (/api/methods/) ----------------
+
+const methodToBackend = (data, leadId) => ({
   lead_id: leadId,
-  contact_type: data.contact_type || data.type || 'call',
-  contact_date: data.contact_date || data.date || '',
-  contact_time: data.contact_time || '00:00:00',
-  duration_minutes: data.duration_minutes || data.duration || 0,
-  notes: data.notes || data.description || '',
-  outcome: data.outcome || 'pending',
-  next_action: data.next_action || '',
-  next_action_date: data.next_action_date || '',
+  contact_type: data.type || data.contact_type || 'email',
+  contact_value: data.value || data.contact_value || '',
   is_preferred: data.is_preferred || false,
 })
 
-const mapFromBackend = (backendContact) => ({
-  id: backendContact.id,
-  lead_id: backendContact.lead_id,
-  contact_type: backendContact.contact_type,
-  contact_date: backendContact.contact_date,
-  contact_time: backendContact.contact_time,
-  duration_minutes: backendContact.duration_minutes,
-  notes: backendContact.notes,
-  outcome: backendContact.outcome,
-  next_action: backendContact.next_action,
-  next_action_date: backendContact.next_action_date,
-  is_preferred: backendContact.is_preferred,
-  created_at: backendContact.created_at,
-  updated_at: backendContact.updated_at,
-  type: backendContact.contact_type,
-  date: backendContact.contact_date,
-  description: backendContact.notes,
-  status: backendContact.outcome,
+const methodFromBackend = (m) => ({
+  id: m.id,
+  lead_id: m.lead_id,
+  type: m.contact_type,
+  contact_type: m.contact_type,
+  value: m.contact_value,
+  is_preferred: m.is_preferred,
+  created_at: m.created_at,
+  updated_at: m.updated_at,
 })
 
 export async function getContactMethods(leadId) {
   if (!leadId) throw new Error('Lead ID is required')
-  const response = await api.get('/contacts/', { params: { lead_id: leadId } })
-  return response.data.map(mapFromBackend)
+  const response = await api.get('/../methods/', { params: { lead_id: leadId } })
+  return response.data.map(methodFromBackend)
 }
 
 export async function addContactMethod(leadId, methodData) {
   if (!leadId) throw new Error('Lead ID is required')
-  const payload = mapToBackend(methodData, leadId)
-  const response = await api.post('/contacts/', payload)
-  return mapFromBackend(response.data)
+  const response = await api.post('/../methods/', methodToBackend(methodData, leadId))
+  return methodFromBackend(response.data)
 }
 
 export async function updateContactMethod(contactId, updates) {
   if (!contactId) throw new Error('Contact ID is required')
-  const allowedFields = ['contact_type', 'contact_date', 'contact_time', 'duration_minutes', 'notes', 'outcome', 'next_action', 'next_action_date', 'is_preferred']
   const payload = {}
-  for (const key of allowedFields) {
-    if (updates[key] !== undefined) payload[key] = updates[key]
+  if (updates.type || updates.contact_type) {
+    payload.contact_type = updates.type || updates.contact_type
   }
-  const response = await api.patch(`/contacts/${contactId}/`, payload)
-  return mapFromBackend(response.data)
+  if (updates.value || updates.contact_value) {
+    payload.contact_value = updates.value || updates.contact_value
+  }
+  if (updates.is_preferred !== undefined) {
+    payload.is_preferred = updates.is_preferred
+  }
+  const response = await api.patch(`/../methods/${contactId}/`, payload)
+  return methodFromBackend(response.data)
 }
 
 export async function deleteContactMethod(contactId) {
   if (!contactId) throw new Error('Contact ID is required')
-  await api.delete(`/contacts/${contactId}/`)
+  await api.delete(`/../methods/${contactId}/`)
   return true
 }
 
@@ -75,27 +66,66 @@ export async function savePreferredContact(leadId, contactId) {
   return updateContactMethod(contactId, { is_preferred: true })
 }
 
+// ---------------- Contact progress (/api/progress/) ----------------
+// Backend status choices: pending | in_progress | completed
+// Frontend dropdown values: not_contacted | in_progress | contacted | replied | no_response
+
+const toBackendStatus = (status) => {
+  if (status === 'completed') return 'completed'
+  if (status === 'contacted' || status === 'replied') return 'completed'
+  if (status === 'in_progress') return 'in_progress'
+  return 'pending'
+}
+
+const toFrontendStatus = (status) => {
+  if (status === 'completed') return 'contacted'
+  if (status === 'in_progress') return 'in_progress'
+  return 'not_contacted'
+}
+
+const progressFromBackend = (p) => ({
+  id: p.id,
+  lead_id: p.lead_id,
+  contact_status: toFrontendStatus(p.status),
+  status: p.status,
+  completed_at: p.completed_at,
+})
+
 export async function getContactProgress(leadId) {
   if (!leadId) throw new Error('Lead ID is required')
-  const contacts = await getContactMethods(leadId)
-  const completed = contacts.filter(c => c.outcome === 'completed').length
-  return {
-    contact_status: completed > 0 ? 'contacted' : 'not_contacted',
-    total_contacts: contacts.length,
-    completed_contacts: completed,
-    approach_notes: '',
+  const response = await api.get('/../progress/', { params: { lead_id: leadId } })
+  const item = Array.isArray(response.data) ? response.data[0] : response.data
+
+  if (!item) {
+    return { id: null, contact_status: 'not_contacted', status: 'pending' }
   }
+
+  return progressFromBackend(item)
 }
 
 export async function updateContactProgress(leadId, updates) {
-  return getContactProgress(leadId)
+  if (!leadId) throw new Error('Lead ID is required')
+
+  // NOTE: this serializer has no notes field, so approach notes cannot be saved yet.
+  const payload = {
+    lead_id: leadId,
+    status: toBackendStatus(updates.contact_status || updates.status),
+  }
+
+  const existing = await getContactProgress(leadId)
+
+  const response = existing.id
+    ? await api.patch(`/../progress/${existing.id}/`, payload)
+    : await api.post('/../progress/', payload)
+
+  return progressFromBackend(response.data)
 }
 
 export async function completeContactStage(leadId) {
-  return { leadId: String(leadId), completed: true, completedAt: new Date().toISOString() }
+  return updateContactProgress(leadId, { contact_status: 'contacted' })
 }
 
 export async function isContactStageComplete(leadId) {
   const progress = await getContactProgress(leadId)
-  return progress.completed_contacts > 0
+  return progress.contact_status === 'contacted'
 }

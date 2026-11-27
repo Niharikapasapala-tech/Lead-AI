@@ -1,38 +1,33 @@
 //callbacksservice.js
 import api from './apiClient'
 
+// Django serializer accepts ONLY: lead_id, callback_date, callback_time, notes, status
 const mapToBackend = (data, leadId) => ({
   lead_id: leadId,
-  name: data.name || '',
-  company_name: data.company_name || '',
-  email: data.email || '',
-  phone_number: data.phone_number || '',
   callback_date: data.callback_date || data.date || '',
   callback_time: data.callback_time || '00:00:00',
-  callback_reason: data.callback_reason || data.description || '',
-  callback_status: data.callback_status || data.status || 'Scheduled',
-  description: data.description || '',
-  assigned_to: data.assigned_to || '',
+  notes: data.callback_reason || data.description || data.notes || '',
+  status: data.status || data.callback_status || 'pending',
 })
 
+// Django serializer returns: id, lead_id, lead_name, callback_date,
+// callback_time, notes, status, created_at, updated_at
 const mapFromBackend = (backendCallback) => ({
-  id: backendCallback.callback_id,
+  id: backendCallback.id,
   lead_id: backendCallback.lead_id,
-  name: backendCallback.name,
-  company_name: backendCallback.company_name,
-  email: backendCallback.email,
-  phone_number: backendCallback.phone_number,
+  name: backendCallback.lead_name,
   callback_date: backendCallback.callback_date,
   callback_time: backendCallback.callback_time,
-  callback_reason: backendCallback.callback_reason,
-  callback_status: backendCallback.callback_status,
-  description: backendCallback.description,
-  assigned_to: backendCallback.assigned_to,
+  notes: backendCallback.notes,
+  status: backendCallback.status,
   created_at: backendCallback.created_at,
   updated_at: backendCallback.updated_at,
-  step: backendCallback.callback_reason,
+  // aliases the pages use
   date: backendCallback.callback_date,
-  status: backendCallback.callback_status,
+  step: backendCallback.notes,
+  description: backendCallback.notes,
+  callback_reason: backendCallback.notes,
+  callback_status: backendCallback.status,
 })
 
 export async function getAllCallbacks() {
@@ -50,14 +45,14 @@ export async function addCallback(leadId, data) {
   if (!leadId) throw new Error('Lead ID is required.')
   const payload = mapToBackend(data, leadId)
   if (!payload.callback_date) throw new Error('Callback date is required.')
-  if (!payload.callback_reason?.trim()) throw new Error('Callback reason is required.')
+  if (!payload.notes?.trim()) throw new Error('Callback reason is required.')
   const response = await api.post('/callbacks/', payload)
   return mapFromBackend(response.data)
 }
 
 export async function updateCallback(callbackId, data) {
   if (!callbackId) throw new Error('Callback ID is required.')
-  const allowedFields = ['name', 'company_name', 'email', 'phone_number', 'callback_date', 'callback_time', 'callback_reason', 'callback_status', 'description', 'assigned_to']
+  const allowedFields = ['callback_date', 'callback_time', 'notes', 'status']
   const payload = {}
   for (const key of allowedFields) {
     if (data[key] !== undefined) payload[key] = data[key]
@@ -74,7 +69,7 @@ export async function deleteCallback(callbackId) {
 
 export async function updateCallbackStatus(callbackId, status) {
   if (!callbackId) throw new Error('Callback ID is required.')
-  const allowedStatuses = ['Scheduled', 'Completed', 'Cancelled']
+  const allowedStatuses = ['pending', 'completed', 'cancelled']
   if (!allowedStatuses.includes(status)) throw new Error('Invalid callback status.')
-  return updateCallback(callbackId, { callback_status: status })
+  return updateCallback(callbackId, { status })
 }

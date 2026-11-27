@@ -1,10 +1,6 @@
-
 import { useEffect, useState } from 'react'
 import { listLeads } from '../api/leadsService.js'
-import {
-  getAllCallbacks,
-  updateCallback,
-} from '../api/callbacksService.js'
+import { getAllCallbacks } from '../api/callbacksService.js'
 import {
   getClosingDeals,
   addClosingDeal,
@@ -12,8 +8,12 @@ import {
 } from '../api/closingService.js'
 import './ClosingPage.css'
 
+const ELIGIBLE_STATUSES = ['completed', 'Completed', 'Deal Completed']
+
 function ClosingPage() {
   const [customers, setCustomers] = useState([])
+  const [selectedPendingId, setSelectedPendingId] = useState(null)
+  const [selectedClosingId, setSelectedClosingId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [savingId, setSavingId] = useState(null)
@@ -23,60 +23,59 @@ function ClosingPage() {
       setLoading(true)
       setError('')
 
-      const [leadResult, callbacks, closingDeals] =
-        await Promise.all([
-          listLeads(),
-          getAllCallbacks(),
-          getClosingDeals(),
-        ])
+      const [leadResult, callbacks, closingDeals] = await Promise.all([
+        listLeads(),
+        getAllCallbacks(),
+        getClosingDeals(),
+      ])
 
       const leads = leadResult.items || []
 
       const eligibleCustomers = leads
         .map((lead) => {
           const leadCallbacks = callbacks.filter(
-            (callback) =>
-              String(callback.lead_id) === String(lead.id)
+            (c) => String(c.lead_id) === String(lead.id)
           )
+          const latest = [...leadCallbacks].sort((a, b) => a.id - b.id).pop()
 
-          const latestCallback =
-            leadCallbacks[leadCallbacks.length - 1]
-
-          if (latestCallback?.status !== 'Deal Completed') {
-            return null
-          }
+          if (!ELIGIBLE_STATUSES.includes(latest?.status)) return null
 
           const closingDeal = closingDeals.find(
-            (deal) =>
-              String(deal.lead_id) === String(lead.id)
+            (d) => String(d.lead_id) === String(lead.id)
           )
 
           return {
             ...lead,
-            callback: latestCallback,
-            transferredToClosing: Boolean(
-              latestCallback.transferredToClosing ||
-              closingDeal
-            ),
+            callback: latest,
+            transferredToClosing: Boolean(closingDeal),
             closingDeal: closingDeal || null,
             closingDetails: {
-              product: closingDeal?.product || '',
-              orderSize: closingDeal?.orderSize || '',
               description: closingDeal?.description || '',
               billingAmount: closingDeal?.billingAmount || '',
-              billingStatus: closingDeal?.billingStatus || 'Pending',
               closingDate: closingDeal?.closingDate || '',
-              nextFollowUp: closingDeal?.nextFollowUp || '',
             },
           }
         })
         .filter(Boolean)
 
       setCustomers(eligibleCustomers)
-    } catch (err) {
-      setError(
-        err.message || 'Unable to load closing customers.'
+
+      const pendingList = eligibleCustomers.filter((c) => !c.transferredToClosing)
+      const closingList = eligibleCustomers.filter((c) => c.transferredToClosing)
+
+      setSelectedPendingId((current) =>
+        current && pendingList.some((c) => c.id === current)
+          ? current
+          : pendingList[0]?.id || null
       )
+
+      setSelectedClosingId((current) =>
+        current && closingList.some((c) => c.id === current)
+          ? current
+          : closingList[0]?.id || null
+      )
+    } catch (err) {
+      setError(err.message || 'Unable to load closing customers.')
     } finally {
       setLoading(false)
     }
@@ -88,107 +87,65 @@ function ClosingPage() {
 
   async function handleTransfer(customer) {
     const confirmed = window.confirm(
-      `Are you sure you want to transfer ${customer.name} (${customer.id}) to Closing?`
+      `Transfer ${customer.name} (${customer.id}) to Closing?`
     )
-
     if (!confirmed) return
 
     try {
       setSavingId(customer.id)
       setError('')
-
-      await updateCallback(customer.callback.id, {
-        transferredToClosing: true,
-        transferredAt: new Date().toISOString(),
-      })
-
+      await addClosingDeal(customer.id, { status: 'awaiting_transfer' })
       await loadCustomers()
     } catch (err) {
-      setError(err.message || 'Unable to transfer customer.')
+      setError(
+        err.response?.data ? JSON.stringify(err.response.data) : err.message
+      )
     } finally {
       setSavingId(null)
     }
   }
 
   function handleClosingDetailsChange(leadId, field, value) {
-    setCustomers((previous) =>
-      previous.map((customer) =>
-        String(customer.id) === String(leadId)
-          ? {
-              ...customer,
-              closingDetails: {
-                ...customer.closingDetails,
-                [field]: value,
-              },
-            }
-          : customer
+    setCustomers((prev) =>
+      prev.map((c) =>
+        String(c.id) === String(leadId)
+          ? { ...c, closingDetails: { ...c.closingDetails, [field]: value } }
+          : c
       )
     )
   }
 
   async function handleSaveClosingDetails(customer) {
     try {
-      const details = customer.closingDetails
-
-      if (!details.product?.trim()) {
-        setError('Please enter the product name before saving.')
-        return
-      }
-
       setSavingId(customer.id)
       setError('')
+      const details = customer.closingDetails
 
-      const dealData = {
-        name: customer.name || '',
-        email: customer.email || '',
-        phone: customer.phone || '',
-        product: details.product.trim(),
-        orderSize: details.orderSize || '',
-        description: details.description || '',
-        billingAmount: details.billingAmount || '',
-        billingStatus: details.billingStatus || 'Pending',
+      await updateClosingDeal(customer.closingDeal.id, {
+        status: 'completed',
+        description: details.description,
+        billingAmount: details.billingAmount,
         closingDate:
-          details.closingDate ||
-          new Date().toISOString().split('T')[0],
-        nextFollowUp: details.nextFollowUp || '',
-      }
-
-      if (customer.closingDeal) {
-        await updateClosingDeal(
-          customer.closingDeal.id,
-          dealData
-        )
-      } else {
-        await addClosingDeal(customer.id, dealData)
-      }
+          details.closingDate || new Date().toISOString().split('T')[0],
+      })
 
       await loadCustomers()
-
       alert('Closing details saved successfully.')
     } catch (err) {
-      setError(
-        err.message || 'Unable to save closing details.'
-      )
+      setError(err.message || 'Unable to save closing details.')
     } finally {
       setSavingId(null)
     }
   }
 
   if (loading) {
-    return (
-      <div className="closing-page">
-        Loading closing customers...
-      </div>
-    )
+    return <div className="closing-page">Loading closing customers...</div>
   }
 
-  const transferredCustomers = customers.filter(
-    (customer) => customer.transferredToClosing
-  )
-
-  const pendingCustomers = customers.filter(
-    (customer) => !customer.transferredToClosing
-  )
+  const pending = customers.filter((c) => !c.transferredToClosing)
+  const transferred = customers.filter((c) => c.transferredToClosing)
+  const activePending = pending.find((c) => c.id === selectedPendingId)
+  const activeClosing = transferred.find((c) => c.id === selectedClosingId)
 
   return (
     <div className="closing-page">
@@ -197,10 +154,8 @@ function ClosingPage() {
           <h1>Closing</h1>
           <p>Manage customers whose deals are completed.</p>
         </div>
-
         <span className="closing-count">
-          {transferredCustomers.length} Completed{' '}
-          {transferredCustomers.length === 1 ? 'Deal' : 'Deals'}
+          {transferred.length} Completed {transferred.length === 1 ? 'Deal' : 'Deals'}
         </span>
       </div>
 
@@ -210,185 +165,149 @@ function ClosingPage() {
         </p>
       )}
 
-      <h2>Awaiting Transfer Confirmation</h2>
+      <section className="closing-section">
+        <h2>Awaiting Transfer Confirmation</h2>
 
-      {pendingCustomers.length === 0 ? (
-        <p>No customers are currently awaiting transfer.</p>
-      ) : (
-        <div className="closing-grid">
-          {pendingCustomers.map((customer) => (
-            <article className="closing-card" key={customer.id}>
-              <h2>{customer.name}</h2>
-              <p><strong>Lead ID:</strong> {customer.id}</p>
-              <p><strong>Email:</strong> {customer.email}</p>
-              <p><strong>Phone:</strong> {customer.phone}</p>
-              <p><strong>Status:</strong> Deal Completed</p>
-
-              <button
-                type="button"
-                className="closing-transfer-button"
-                disabled={savingId === customer.id}
-                onClick={() => handleTransfer(customer)}
+        {pending.length === 0 ? (
+          <p className="empty-msg">No customers are currently awaiting transfer.</p>
+        ) : (
+          <div className="closing-workspace">
+            <div className="closing-selector">
+              <label htmlFor="pending-lead-select">Select Customer:</label>
+              <select
+                id="pending-lead-select"
+                value={selectedPendingId || ''}
+                onChange={(e) => setSelectedPendingId(e.target.value)}
               >
-                {savingId === customer.id
-                  ? 'Transferring...'
-                  : 'Transfer to Closing'}
-              </button>
-            </article>
-          ))}
-        </div>
-      )}
+                {pending.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} - Lead {c.id}
+                  </option>
+                ))}
+              </select>
+              <span className="closing-count-pill">{pending.length} Awaiting</span>
+            </div>
 
-      <h2>Customers in Closing</h2>
-
-      {transferredCustomers.length === 0 ? (
-        <p>No customers have been transferred to Closing yet.</p>
-      ) : (
-        <div className="closing-grid">
-          {transferredCustomers.map((customer) => (
-            <article className="closing-card" key={customer.id}>
-              <div className="closing-card-header">
-                <div className="closing-avatar">
-                  {customer.name?.charAt(0) || '?'}
+            {activePending && (
+              <article className="closing-card active-card">
+                <div className="closing-card-header">
+                  <div className="closing-avatar">
+                    {activePending.name?.charAt(0) || '?'}
+                  </div>
+                  <div>
+                    <h2>{activePending.name}</h2>
+                    <span>Lead ID: {activePending.id}</span>
+                  </div>
                 </div>
 
-                <div>
-                  <h2>{customer.name}</h2>
-                  <span>Transferred to Closing</span>
+                <div className="closing-details">
+                  <p><strong>Email:</strong> {activePending.email || 'Not available'}</p>
+                  <p><strong>Phone:</strong> {activePending.phone || 'Not available'}</p>
+                  <p><strong>Status:</strong> Deal Completed</p>
                 </div>
-              </div>
 
-              <div className="closing-details">
-                <p><strong>Lead ID:</strong> {customer.id}</p>
-                <p><strong>Email:</strong> {customer.email}</p>
-                <p><strong>Phone:</strong> {customer.phone}</p>
+                <button
+                  type="button"
+                  className="closing-transfer-button"
+                  disabled={savingId === activePending.id}
+                  onClick={() => handleTransfer(activePending)}
+                >
+                  {savingId === activePending.id ? 'Transferring...' : 'Transfer to Closing'}
+                </button>
+              </article>
+            )}
+          </div>
+        )}
+      </section>
 
-                <label>
-                  Product Name
-                  <input
-                    value={customer.closingDetails.product}
-                    onChange={(e) =>
-                      handleClosingDetailsChange(
-                        customer.id,
-                        'product',
-                        e.target.value
-                      )
-                    }
-                    placeholder="Enter product name"
-                  />
-                </label>
+      <section className="closing-section">
+        <h2>Customers in Closing</h2>
 
-                <label>
-                  Order Quantity / Size
-                  <input
-                    value={customer.closingDetails.orderSize}
-                    onChange={(e) =>
-                      handleClosingDetailsChange(
-                        customer.id,
-                        'orderSize',
-                        e.target.value
-                      )
-                    }
-                    placeholder="Enter order quantity or size"
-                  />
-                </label>
-
-                <label>
-                  Deal Description
-                  <textarea
-                    value={customer.closingDetails.description}
-                    onChange={(e) =>
-                      handleClosingDetailsChange(
-                        customer.id,
-                        'description',
-                        e.target.value
-                      )
-                    }
-                    placeholder="Enter deal description"
-                  />
-                </label>
-
-                <label>
-                  Billing Amount
-                  <input
-                    type="number"
-                    min="0"
-                    value={customer.closingDetails.billingAmount}
-                    onChange={(e) =>
-                      handleClosingDetailsChange(
-                        customer.id,
-                        'billingAmount',
-                        e.target.value
-                      )
-                    }
-                    placeholder="Enter billing amount"
-                  />
-                </label>
-
-                <label>
-                  Billing Status
-                  <select
-                    value={customer.closingDetails.billingStatus}
-                    onChange={(e) =>
-                      handleClosingDetailsChange(
-                        customer.id,
-                        'billingStatus',
-                        e.target.value
-                      )
-                    }
-                  >
-                    <option value="Pending">Pending</option>
-                    <option value="Paid">Paid</option>
-                    <option value="Partially Paid">
-                      Partially Paid
-                    </option>
-                  </select>
-                </label>
-
-                <label>
-                  Closing Date
-                  <input
-                    type="date"
-                    value={customer.closingDetails.closingDate}
-                    onChange={(e) =>
-                      handleClosingDetailsChange(
-                        customer.id,
-                        'closingDate',
-                        e.target.value
-                      )
-                    }
-                  />
-                </label>
-
-                <label>
-                  Next Follow-up Date
-                  <input
-                    type="date"
-                    value={customer.closingDetails.nextFollowUp}
-                    onChange={(e) =>
-                      handleClosingDetailsChange(
-                        customer.id,
-                        'nextFollowUp',
-                        e.target.value
-                      )
-                    }
-                  />
-                </label>
-              </div>
-
-              <button
-                type="button"
-                disabled={savingId === customer.id}
-                onClick={() => handleSaveClosingDetails(customer)}
+        {transferred.length === 0 ? (
+          <p className="empty-msg">No customers have been transferred to Closing yet.</p>
+        ) : (
+          <div className="closing-workspace">
+            <div className="closing-selector">
+              <label htmlFor="closing-lead-select">Select Customer:</label>
+              <select
+                id="closing-lead-select"
+                value={selectedClosingId || ''}
+                onChange={(e) => setSelectedClosingId(e.target.value)}
               >
-                {savingId === customer.id
-                  ? 'Saving...'
-                  : 'Save Closing Details'}
-              </button>
-            </article>
-          ))}
-        </div>
-      )}
+                {transferred.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} - Lead {c.id}
+                  </option>
+                ))}
+              </select>
+              <span className="closing-count-pill">{transferred.length} Total</span>
+            </div>
+
+            {activeClosing && (
+              <article className="closing-card active-card">
+                <div className="closing-card-header">
+                  <div className="closing-avatar">
+                    {activeClosing.name?.charAt(0) || '?'}
+                  </div>
+                  <div>
+                    <h2>{activeClosing.name}</h2>
+                    <span>Lead ID: {activeClosing.id}</span>
+                  </div>
+                </div>
+
+                <div className="closing-details">
+                  <p><strong>Email:</strong> {activeClosing.email || 'Not available'}</p>
+                  <p><strong>Phone:</strong> {activeClosing.phone || 'Not available'}</p>
+
+                  <label>
+                    Deal Description
+                    <textarea
+                      value={activeClosing.closingDetails.description}
+                      onChange={(e) =>
+                        handleClosingDetailsChange(activeClosing.id, 'description', e.target.value)
+                      }
+                      placeholder="Enter notes about the deal..."
+                    />
+                  </label>
+
+                  <div className="closing-form-row">
+                    <label>
+                      Billing Amount
+                      <input
+                        type="number"
+                        value={activeClosing.closingDetails.billingAmount}
+                        onChange={(e) =>
+                          handleClosingDetailsChange(activeClosing.id, 'billingAmount', e.target.value)
+                        }
+                        placeholder="0"
+                      />
+                    </label>
+                    <label>
+                      Closing Date
+                      <input
+                        type="date"
+                        value={activeClosing.closingDetails.closingDate}
+                        onChange={(e) =>
+                          handleClosingDetailsChange(activeClosing.id, 'closingDate', e.target.value)
+                        }
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="save-closing-button"
+                  disabled={savingId === activeClosing.id}
+                  onClick={() => handleSaveClosingDetails(activeClosing)}
+                >
+                  {savingId === activeClosing.id ? 'Saving...' : 'Save Closing Details'}
+                </button>
+              </article>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   )
 }

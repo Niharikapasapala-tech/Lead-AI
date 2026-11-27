@@ -1,17 +1,19 @@
 import logging
+import re
 from drf_spectacular.utils import OpenApiExample, extend_schema, OpenApiResponse
 from rest_framework import serializers, status
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny, IsAuthenticated
-import re
-from .endpoints import Endpoint
-logger = logging.getLogger(__name__)
-from api.models import UserProfile
-from api.serializers import MeUpdateSerializer,ProfileErrorSerializer,UserProfileSerializer
 from rest_framework.exceptions import AuthenticationFailed
+
+from .endpoints import Endpoint
+from api.models import UserProfile
+from api.serializers import MeUpdateSerializer, ProfileErrorSerializer, UserProfileSerializer
+
 logger = logging.getLogger(__name__)
+
 
 class ErrorResponse(serializers.Serializer):
     detail = serializers.CharField()
@@ -102,65 +104,6 @@ class HealthView(APIView):
         from .endpoints import ENDPOINTS
 
         return Response({"status": "ok", "endpoints": len(ENDPOINTS)})
-
-
-
-# class MeResponseSerializer(serializers.ModelSerializer):
-#     class Meta:
-#         model = ClerkUserProfile
-#         fields = [
-#             "id",
-#             "clerk_id",
-#             "email",
-#             "full_name",
-#             "phone",
-#             "created_at",
-#         ]
-#         read_only_fields = fields
-
-
-# class MeUpdateSerializer(serializers.Serializer):
-#     full_name = serializers.CharField(
-#         required=False,
-#         max_length=255,
-#         allow_blank=False
-#     )
-
-#     phone = serializers.CharField(
-#         required=False,
-#         allow_blank=False
-#     )
-
-#     def to_internal_value(self, data):
-#         # Reject fields that users are not allowed to update
-#         allowed_fields = {"full_name", "phone"}
-#         unknown_fields = set(data.keys()) - allowed_fields
-
-#         if unknown_fields:
-#             field = sorted(unknown_fields)[0]
-#             raise serializers.ValidationError({
-#                 field: "This field cannot be updated."
-#             })
-
-#         return super().to_internal_value(data)
-
-#     def validate_phone(self, value):
-#         if not re.fullmatch(r"\d{10}", value):
-#             raise serializers.ValidationError(
-#                 "Phone number must contain 10 digits"
-#             )
-
-#         return value
-
-#     def validate(self, attrs):
-#         if not attrs:
-#             raise serializers.ValidationError(
-#                 "At least one field is required."
-#             )
-
-#         return attrs
-
-    
 
 
 class MeAPIView(APIView):
@@ -288,6 +231,3 @@ class MeAPIView(APIView):
             response_serializer.data,
             status=status.HTTP_200_OK,
         )
-
-
-
