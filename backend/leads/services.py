@@ -1,7 +1,9 @@
 
 from datetime import date
 
-from .models import Lead
+from rest_framework.exceptions import NotFound, ValidationError
+
+from .models import Callback, Lead
 from api import task_loader
 
 
@@ -68,3 +70,49 @@ def next_lead_code():
     )
 
     return task_loader.lead_id_generator.next_lead_id(existing_ids)
+
+
+def list_callbacks_for_user(user_id):
+    return Callback.objects.filter(
+        lead__owner__clerk_id=user_id
+    ).select_related("lead")
+
+
+def create_callback(*, validated_data, user_id):
+    lead = validated_data["lead"]
+
+    if lead.owner.clerk_id != user_id:
+        raise ValidationError(
+            {"lead_id": "This lead does not belong to your account."}
+        )
+
+    return Callback.objects.create(**validated_data)
+
+
+def get_callback_for_user(*, callback_id, user_id):
+    try:
+        return Callback.objects.select_related("lead").get(
+            callback_id=callback_id,
+            lead__owner__clerk_id=user_id,
+        )
+    except Callback.DoesNotExist as exc:
+        raise NotFound("Callback not found.") from exc
+
+
+def update_callback(*, callback, validated_data, user_id):
+    lead = validated_data.get("lead", callback.lead)
+
+    if lead.owner.clerk_id != user_id:
+        raise ValidationError(
+            {"lead_id": "This lead does not belong to your account."}
+        )
+
+    for field, value in validated_data.items():
+        setattr(callback, field, value)
+
+    callback.save()
+    return callback
+
+
+def delete_callback(callback):
+    callback.delete()
