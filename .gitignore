@@ -63,5 +63,27 @@ backend/.env
 *.njsproj
 *.sln
 *.sw?
+
+# Python
+**/.venv/
+**/venv/
+**/__pycache__/
+*.py[cod]
+**/.pytest_cache/
+**/.mypy_cache/
+
+# Environment files
+.env
+**/.env
+
+# Database
+backend/db.sqlite3
+
+# Node
+**/node_modules/
+**/dist/
+
+# Logs
+*.log
 Thumbs.db
 

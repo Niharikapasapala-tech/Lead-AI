@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from leads.models import Lead
 from api.models import UserProfile
+
 from .models import LeadClosing
 
 
@@ -33,11 +34,10 @@ class LeadClosingSerializer(serializers.ModelSerializer):
     )
 
     assigned_to = serializers.PrimaryKeyRelatedField(
-    queryset=UserProfile.objects.all(),
-    required=False,
-    allow_null=True
-)
-    
+        queryset=UserProfile.objects.all(),
+        required=False,
+        allow_null=True
+    )
 
     class Meta:
         model = LeadClosing
@@ -71,3 +71,20 @@ class LeadClosingSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def validate_billing_amount(self, value):
+        if value is not None and value < 0:
+            raise serializers.ValidationError(
+                "Billing amount cannot be negative."
+            )
+        return value
+
+    def validate_product(self, value):
+        value = value.strip()
+
+        if not value:
+            raise serializers.ValidationError(
+                "Product is required."
+            )
+
+        return value
