@@ -191,4 +191,17 @@ export async function deleteLead(id) {
 
   return true
 }
- 
+ // Change the status of a lead.
+export async function changeLeadStatus(id, status) {
+  if (!id) {
+    throw new Error('Lead ID is required.')
+  }
+
+  if (!status) {
+    throw new Error('Status is required.')
+  }
+
+  const response = await api.post(`/leads/${id}/status/`, { status })
+
+  return mapFromBackend(response.data)
+}
