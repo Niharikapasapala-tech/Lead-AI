@@ -18,6 +18,7 @@ const NAV_ITEMS = [
   { to: '/app/contact', label: 'Contact' },
   { to: '/app/callbacks', label: 'Callbacks / Loopbacks' },
   { to: '/app/closing', label: 'Closing' },
+  { to: '/app/chat', label: 'AI chat' },
   { to: '/app/api', label: 'API reference' },
   { to: '/app/profile', label: 'Profile' },
 ]
