@@ -37,6 +37,8 @@ urlpatterns = [
         
     path("api/v1/", include("leads.urls")),
     path("api/", include("contacts.urls")),
+    path("api/v1/", include("callbacks.urls")),
+    path("api/v1/", include("closings.urls")),
     path("api/", include("validations.urls")),
     
 

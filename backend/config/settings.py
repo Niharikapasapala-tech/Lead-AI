@@ -74,6 +74,8 @@ INSTALLED_APPS = [
     'contacts',
     'validations',
     'chatbot',
+    'callbacks',
+    'closings',
 ]
 
 MIDDLEWARE = [
