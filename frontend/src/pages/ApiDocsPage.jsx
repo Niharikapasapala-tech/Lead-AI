@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import SwaggerUIBundle from 'swagger-ui-dist/swagger-ui-bundle.js'
 import 'swagger-ui-dist/swagger-ui.css'
+import { getApiToken } from '../api/apiClient.js'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import './ApiDocsPage.css'
 
@@ -41,6 +42,12 @@ function ApiDocsPage() {
       tryItOutEnabled: true,
       displayRequestDuration: true,
       filter: true,
+      // Attach the signed-in user's Clerk token so "Try it out" is not a 401.
+      requestInterceptor: async (req) => {
+        const token = await getApiToken()
+        if (token) req.headers.Authorization = `Bearer ${token}`
+        return req
+      },
     })
     return () => {
       node.innerHTML = ''
