@@ -1,4 +1,6 @@
 
+import datetime
+
 from rest_framework import serializers
 
 from .models import Callback, Lead
@@ -94,16 +96,34 @@ class LeadSerializer(serializers.ModelSerializer):
         return value
 
 
+class LeadRefField(serializers.PrimaryKeyRelatedField):
+    """Accepts a lead's numeric pk (original contract) or its lead code (LEAD-0001)."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, str) and data and not data.isdigit():
+            try:
+                return self.get_queryset().get(lead_code=data)
+            except Lead.DoesNotExist:
+                self.fail("does_not_exist", pk_value=data)
+        return super().to_internal_value(data)
+
+
 class CallbackSerializer(serializers.ModelSerializer):
-    lead_id = serializers.PrimaryKeyRelatedField(
+    lead_id = LeadRefField(
         source="lead",
         queryset=Lead.objects.all(),
     )
-    name = serializers.CharField(min_length=2, max_length=100)
+    lead_code = serializers.CharField(source="lead.lead_code", read_only=True)
+    # name / email / phone_number / callback_time are copied from the lead (or
+    # defaulted) when the client does not send them.
+    name = serializers.CharField(min_length=2, max_length=100, required=False)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    callback_time = serializers.TimeField(required=False)
     phone_number = serializers.RegexField(
         regex=r"^[0-9+\-\s()]+$",
         min_length=7,
         max_length=20,
+        required=False,
     )
 
     class Meta:
@@ -111,6 +131,7 @@ class CallbackSerializer(serializers.ModelSerializer):
         fields = [
             "callback_id",
             "lead_id",
+            "lead_code",
             "name",
             "company_name",
             "email",
@@ -121,6 +142,8 @@ class CallbackSerializer(serializers.ModelSerializer):
             "callback_status",
             "description",
             "assigned_to",
+            "transferred_to_closing",
+            "transferred_at",
             "created_at",
             "updated_at",
         ]
@@ -129,3 +152,13 @@ class CallbackSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def validate(self, attrs):
+        if self.instance is None:
+            lead = attrs["lead"]
+            attrs.setdefault("name", lead.name if len(lead.name) >= 2 else "Customer")
+            attrs.setdefault("email", lead.email)
+            attrs.setdefault("phone_number", lead.phone or "0000000")
+            attrs.setdefault("company_name", lead.company or None)
+            attrs.setdefault("callback_time", datetime.time(9, 0))
+        return attrs

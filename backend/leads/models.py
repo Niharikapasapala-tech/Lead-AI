@@ -100,6 +100,9 @@ class Callback(models.Model):
     )
     description = models.TextField(null=True, blank=True)
     assigned_to = models.CharField(max_length=255, null=True, blank=True)
+    # Set when the customer is handed over to the Closing stage.
+    transferred_to_closing = models.BooleanField(default=False)
+    transferred_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
