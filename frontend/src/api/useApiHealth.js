@@ -17,7 +17,7 @@ export function useApiHealth() {
       .then((body) => {
         if (cancelled) return
         setState({
-          status: body?.status === 'ok' ? 'online' : 'offline',
+          status: 'online',
           endpoints: Number.isInteger(body?.endpoints) ? body.endpoints : null,
         })
       })

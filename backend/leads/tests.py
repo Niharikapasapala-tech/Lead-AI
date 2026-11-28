@@ -174,3 +174,77 @@ class CallbackApiTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data, [])
+
+
+class CallbackLeadCodeTests(TestCase):
+    """Frontend sends the lead code (LEAD-0001) and only the conversation fields."""
+
+    def setUp(self):
+        self.profile = UserProfile.objects.create(
+            clerk_id="clerk-user-2", email="u2@example.com"
+        )
+        self.lead = Lead.objects.create(
+            lead_code="LEAD-0050",
+            owner=self.profile,
+            name="Sita Devi",
+            email="sita@example.com",
+            phone="9876543210",
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(
+            user=ClerkUser(id=self.profile.clerk_id, payload={})
+        )
+
+    def test_create_with_lead_code_fills_contact_details(self):
+        response = self.client.post(
+            "/api/v1/callbacks/",
+            {
+                "lead_id": "LEAD-0050",
+                "callback_date": "2026-11-27",
+                "callback_reason": "First Contact",
+                "callback_status": "Continuing",
+                "description": "Asked for a demo",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        body = response.json()
+        self.assertEqual(body["lead_code"], "LEAD-0050")
+        self.assertEqual(body["name"], "Sita Devi")
+        self.assertEqual(body["email"], "sita@example.com")
+        self.assertFalse(body["transferred_to_closing"])
+
+    def test_mark_transferred_to_closing(self):
+        callback = Callback.objects.create(
+            lead=self.lead, name="Sita Devi", email="sita@example.com",
+            phone_number="9876543210", callback_date=date(2026, 11, 27),
+            callback_time=time(9, 0), callback_status="Deal Completed",
+        )
+        response = self.client.patch(
+            f"/api/v1/callbacks/{callback.callback_id}/",
+            {"transferred_to_closing": True},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        callback.refresh_from_db()
+        self.assertTrue(callback.transferred_to_closing)
+
+    def test_unknown_lead_code_rejected(self):
+        response = self.client.post(
+            "/api/v1/callbacks/",
+            {"lead_id": "LEAD-9999", "callback_date": "2026-11-27"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+
+class NextLeadCodeTests(TestCase):
+
+    def test_ignores_non_numeric_lead_codes(self):
+        from .services import next_lead_code
+
+        profile = UserProfile.objects.create(clerk_id="clerk-code", email="c@example.com")
+        Lead.objects.create(lead_code="LEAD-3B005206", owner=profile, name="Old Seed")
+        Lead.objects.create(lead_code="LEAD-0007", owner=profile, name="Numbered")
+
+        self.assertEqual(next_lead_code(), "LEAD-0008")

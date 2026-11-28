@@ -69,7 +69,10 @@ urlpatterns = [
     path("api/", include("contacts.urls")),
     path("api/", include("validations.urls")),
     path("api/", include("closings.urls")),
-    
+
+    # Same Closing API under the versioned prefix the frontend uses (/api/v1).
+    path("api/v1/", include("closings.urls")),
+t
 
     # OpenAPI 3 Schema & Swagger UI
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
