@@ -17,12 +17,11 @@ from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-ENV_FILE = BASE_DIR / ".env" or BASE_DIR.parent / ".env"
-# print(f"Loading environment variables from {ENV_FILE}")
+ENV_FILE = BASE_DIR / ".env"
 load_dotenv(ENV_FILE)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
+DEBUG =True
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
@@ -80,6 +79,7 @@ INSTALLED_APPS = [
     'validations',
     'closings',
     'chatbot',
+
 ]
 
 MIDDLEWARE = [
@@ -114,32 +114,51 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 # AI chatbot (OpenRouter)
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL")
+OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL")
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL") or "nvidia/nemotron-3-ultra-550b-a55b:free"
 OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL") or "https://openrouter.ai/api/v1"
 
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
+# Supports both DB_* and DATABASE_* env var naming conventions.
 
-# DATABASES = {
-#     'default': {
-#         'ENGINE': 'django.db.backends.sqlite3',
-#         'NAME': BASE_DIR / 'db.sqlite3',
-#     }
-# }
+def _db_env(key: str, default: str = "") -> str:
+    return os.getenv(f"DATABASE_{key}") or os.getenv(f"DB_{key}") or default
 
-DATABASES = {
+DATABASE_HOST = _db_env("HOST", "").strip()
+
+if not DATABASE_HOST:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": _db_env("NAME"),
+            "USER": _db_env("USER"),
+            "PASSWORD": _db_env("PASSWORD"),
+            "HOST": DATABASE_HOST,
+            "PORT": _db_env("PORT", "5432"),
+            "CONN_MAX_AGE": 60,
+            "OPTIONS": {
+                "sslmode": _db_env("SSLMODE", "require"),
+            },
+        }
+    }
+
+
+# Cache backend (used by DRF throttling). LocMemCache is fine for local
+# dev / single-worker deployments. For production with multiple workers,
+# switch to Redis (django-redis) so throttle counters are shared.
+CACHES = {
     "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("DATABASE_NAME") or os.getenv("DB_NAME"),
-        "USER": os.getenv("DATABASE_USER") or os.getenv("DB_USER"),
-        "PASSWORD": os.getenv("DATABASE_PASSWORD") or os.getenv("DB_PASSWORD"),
-        "HOST": os.getenv("DATABASE_HOST") or os.getenv("DB_HOST"),
-        "PORT": os.getenv("DATABASE_PORT", "5432") or os.getenv("DB_PORT","5432"),
-        "CONN_MAX_AGE": 60,
-        # "OPTIONS": {
-        #     "sslmode": "require",
-        # },
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
     }
 }
 
@@ -175,6 +194,7 @@ USE_I18N = True
 USE_TZ = True
 
 
+
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
@@ -196,6 +216,11 @@ REST_FRAMEWORK = {
 
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
+    ],
+
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.UserRateThrottle",
+        "rest_framework.throttling.AnonRateThrottle",
     ],
 
     "DEFAULT_THROTTLE_RATES": {

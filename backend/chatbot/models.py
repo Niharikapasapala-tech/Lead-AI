@@ -32,6 +32,46 @@ class Conversation(models.Model):
         return f"{self.title} ({self.id})"
 
 
+class UserProfile(models.Model):
+    """
+    Cross-conversation memory for a logged-in user (Clerk user_id).
+
+    Instead of parsing free-text with regex, user information is stored
+    here as structured facts/preferences plus an optional running summary.
+    The AI assistant loads this profile and injects it into the system
+    prompt on every turn, so it remembers the user across all of their
+    conversations (not just within a single LangGraph thread).
+    """
+    user_id = models.CharField(
+        max_length=255,
+        unique=True,
+        db_index=True,
+        help_text="Clerk user ID who owns this profile",
+    )
+    facts = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Key-value facts remembered about the user (e.g. company, industry, role).",
+    )
+    preferences = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="User preferences (e.g. tone, language, outreach style).",
+    )
+    memory_summary = models.TextField(
+        blank=True,
+        help_text="Running natural-language summary of what the user has shared.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "chatbot_user_profiles"
+
+    def __str__(self):
+        return f"UserProfile({self.user_id})"
+
+
 class ChatMessage(models.Model):
     """
     Individual message records in a conversation.

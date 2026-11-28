@@ -72,6 +72,7 @@ class LeadClosingSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+
     def validate_lead_id(self, lead):
         # A user may only create/move a closing for a lead they own.
         request = self.context.get("request")

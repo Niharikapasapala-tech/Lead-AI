@@ -6,14 +6,20 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Conversation
+from .models import Conversation, UserProfile
 from .serializers import (
     ChatSendMessageSerializer,
     ConversationCreateUpdateSerializer,
     ConversationDetailSerializer,
     ConversationListSerializer,
+    UserProfileSerializer,
 )
-from .services import process_chat_message
+from .services import (
+    process_chat_message,
+    remember_user_info,
+    get_or_create_user_profile,
+)
+from .throttling import AIChatThrottle, ConversationThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +45,7 @@ class ChatbotHealthCheckView(APIView):
 
 class ConversationListCreateView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = [ConversationThrottle]
 
     @extend_schema(responses={200: ConversationListSerializer(many=True)})
     def get(self, request):
@@ -72,6 +79,7 @@ class ConversationListCreateView(APIView):
 
 class ConversationDetailView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = [ConversationThrottle]
 
     def get_object(self, conversation_id, user_id):
         try:
@@ -140,6 +148,7 @@ class ChatAPIView(APIView):
     Primary endpoint for chatting with persistent LangGraph memory.
     """
     permission_classes = [IsAuthenticated]
+    throttle_classes = [AIChatThrottle]
 
     @extend_schema(
         request=ChatSendMessageSerializer,
@@ -154,7 +163,7 @@ class ChatAPIView(APIView):
         conversation_id = serializer.validated_data.get("conversation_id")
 
         try:
-            conversation, ai_msg, ai_response = process_chat_message(
+            conversation, ai_msg, ai_response, extracted_facts = process_chat_message(
                 user_id=user_id,
                 message=message,
                 conversation_id=str(conversation_id) if conversation_id else None,
@@ -169,6 +178,7 @@ class ChatAPIView(APIView):
                     "user_message": message,
                     "assistant_response": ai_response,
                     "created_at": ai_msg.created_at,
+                    "extracted_facts": extracted_facts,
                 },
             }, status=status.HTTP_200_OK)
 
@@ -188,3 +198,48 @@ class ChatAPIView(APIView):
                 },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+
+class UserProfileView(APIView):
+    """
+    Get or update the logged-in user's cross-conversation memory profile.
+    Stored facts/preferences are injected into the AI system prompt on every
+    chat turn, so the assistant remembers the user across all conversations.
+    """
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ConversationThrottle]
+
+    @extend_schema(responses={200: UserProfileSerializer})
+    def get(self, request):
+        user_id = str(request.user.id)
+        profile = get_or_create_user_profile(user_id)
+        return Response({
+            "success": True,
+            "data": UserProfileSerializer(profile).data,
+        }, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        request=UserProfileSerializer,
+        responses={200: UserProfileSerializer},
+    )
+    def patch(self, request):
+        user_id = str(request.user.id)
+        profile = get_or_create_user_profile(user_id)
+
+        serializer = UserProfileSerializer(profile, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        # Keep the structured fields in sync with the serialized payload.
+        remember_user_info(
+            user_id,
+            facts=serializer.validated_data.get("facts"),
+            preferences=serializer.validated_data.get("preferences"),
+            memory_summary=serializer.validated_data.get("memory_summary"),
+        )
+
+        profile.refresh_from_db()
+        return Response({
+            "success": True,
+            "data": UserProfileSerializer(profile).data,
+        }, status=status.HTTP_200_OK)
