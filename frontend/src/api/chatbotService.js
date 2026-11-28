@@ -1,48 +1,41 @@
-const CHAT_ENDPOINT = '/api/v1/chatbot/chat/'
+import api from './apiClient.js'
 
-export async function sendChatMessage(message, conversationHistory = []) {
-  let response
+export async function listConversations() {
+  const { data } = await api.get('/api/v1/chatbot/conversations/')
+  return data?.data || []
+}
 
-  try {
-    response = await fetch(CHAT_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        message,
-        conversation_history: conversationHistory,
-      }),
-    })
-  } catch {
-    throw new Error('Unable to reach the chatbot service. Check that the backend is running.')
+export async function createConversation(title = 'New Conversation') {
+  const { data } = await api.post('/api/v1/chatbot/conversations/', { title })
+  return data?.data
+}
+
+export async function getConversation(conversationId) {
+  const { data } = await api.get(`/api/v1/chatbot/conversations/${conversationId}/`)
+  return data?.data
+}
+
+export async function renameConversation(conversationId, title) {
+  const { data } = await api.patch(`/api/v1/chatbot/conversations/${conversationId}/`, { title })
+  return data?.data
+}
+
+export async function deleteConversation(conversationId) {
+  const { data } = await api.delete(`/api/v1/chatbot/conversations/${conversationId}/`)
+  return data
+}
+
+export async function sendChatMessage(message, conversationId = null) {
+  const payload = { message }
+  if (conversationId) {
+    payload.conversation_id = conversationId
   }
 
-  let body
+  const { data } = await api.post('/api/v1/chatbot/chat/', payload)
 
-  try {
-    body = await response.json()
-  } catch {
-    throw new Error('The chatbot service returned an invalid response.')
+  if (data?.success !== true || !data?.data?.assistant_response) {
+    throw new Error(data?.message || 'The chatbot service did not return an answer.')
   }
 
-  if (!response.ok) {
-    const detail =
-      typeof body?.message === 'string'
-        ? body.message
-        : typeof body?.detail === 'string'
-          ? body.detail
-          : `Chat request failed (HTTP ${response.status}).`
-
-    throw new Error(detail)
-  }
-
-  const answer = body?.data?.assistant_response
-
-  if (body?.success !== true || typeof answer !== 'string' || !answer.trim()) {
-    throw new Error('The chatbot service did not return an answer.')
-  }
-
-  return answer.trim()
+  return data.data
 }

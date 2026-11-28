@@ -1,3 +1,6 @@
+
+from rest_framework import viewsets, status
+from rest_framework.response import Response
 from rest_framework import viewsets, status
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
@@ -9,6 +12,22 @@ from .serializers import LeadClosingSerializer
 class LeadClosingViewSet(viewsets.ModelViewSet):
 
     queryset = LeadClosing.objects.all()
+    serializer_class = LeadClosingSerializer
+    lookup_field = "closing_id"
+
+    def create(self, request, *args, **kwargs):
+        lead_id = request.data.get("lead_id")
+
+        if LeadClosing.objects.filter(
+            lead__lead_code=lead_id
+        ).exists():
+            return Response(
+                {
+                    "detail": "A closing already exists for this lead."
+                },
+                status=status.HTTP_409_CONFLICT
+            )
+
 
     serializer_class = LeadClosingSerializer
 

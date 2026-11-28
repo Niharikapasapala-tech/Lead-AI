@@ -21,7 +21,7 @@ ENV_FILE = BASE_DIR / ".env"
 load_dotenv(ENV_FILE)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
+DEBUG =True
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
@@ -82,6 +82,7 @@ INSTALLED_APPS = [
     'validations',
     'closings',
     'chatbot',
+
 ]
 
 MIDDLEWARE = [
@@ -118,12 +119,18 @@ WSGI_APPLICATION = 'config.wsgi.application'
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL")
 OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL")
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL") or "nvidia/nemotron-3-ultra-550b-a55b:free"
+OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL") or "https://openrouter.ai/api/v1"
 
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
+# Supports both DB_* and DATABASE_* env var naming conventions.
 
-DATABASE_HOST = os.getenv("DATABASE_HOST", "").strip()
+def _db_env(key: str, default: str = "") -> str:
+    return os.getenv(f"DATABASE_{key}") or os.getenv(f"DB_{key}") or default
+
+DATABASE_HOST = _db_env("HOST", "").strip()
 
 if not DATABASE_HOST:
     DATABASES = {
@@ -136,17 +143,27 @@ else:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.getenv("DATABASE_NAME"),
-            "USER": os.getenv("DATABASE_USER"),
-            "PASSWORD": os.getenv("DATABASE_PASSWORD"),
+            "NAME": _db_env("NAME"),
+            "USER": _db_env("USER"),
+            "PASSWORD": _db_env("PASSWORD"),
             "HOST": DATABASE_HOST,
-            "PORT": os.getenv("DATABASE_PORT", "5432"),
+            "PORT": _db_env("PORT", "5432"),
             "CONN_MAX_AGE": 60,
             "OPTIONS": {
-                "sslmode": "require",
+                "sslmode": _db_env("SSLMODE", "require"),
             },
         }
     }
+
+
+# Cache backend (used by DRF throttling). LocMemCache is fine for local
+# dev / single-worker deployments. For production with multiple workers,
+# switch to Redis (django-redis) so throttle counters are shared.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    }
+}
 
 
 # Password validation
@@ -180,6 +197,7 @@ USE_I18N = True
 USE_TZ = True
 
 
+
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
@@ -201,6 +219,11 @@ REST_FRAMEWORK = {
 
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
+    ],
+
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.UserRateThrottle",
+        "rest_framework.throttling.AnonRateThrottle",
     ],
 
     "DEFAULT_THROTTLE_RATES": {
