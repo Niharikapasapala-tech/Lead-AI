@@ -40,6 +40,10 @@ ALLOWED_HOSTS = [
 # Clerk Configuration
 CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY")
 
+# Public-key verification (preferred): the instance's JWKS endpoint and issuer.
+CLERK_JWKS_URL = os.getenv("CLERK_JWKS_URL", "").strip()
+CLERK_ISSUER = os.getenv("CLERK_ISSUER", "").strip().rstrip("/")
+
 # PEM keys in .env are usually stored on one line with a literal "\n"
 CLERK_JWT_KEY = os.getenv("CLERK_JWT_KEY", "").replace("\\n", "\n")
 
