@@ -342,6 +342,7 @@ function ClosingPage() {
                     <option value="Partially Paid">
                       Partially Paid
                     </option>
+                    <option value="Overdue">Overdue</option>
                   </select>
                 </label>
 
