@@ -17,7 +17,7 @@ class ClosingApiTests(TestCase):
         )
 
         self.lead = Lead.objects.create(
-            lead_code="LEAD-0001",
+            lead_code="LEAD-0004",
             owner=self.profile,
             name="Ravi Kumar",
         )
