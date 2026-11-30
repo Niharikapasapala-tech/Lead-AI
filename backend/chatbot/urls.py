@@ -9,6 +9,7 @@ from .views import (
     LeadSummaryView,
     LeadDraftEmailView,
     UsageView,
+    ChatAttachmentUploadView,
 )
 
 app_name = "chatbot"
@@ -17,6 +18,7 @@ urlpatterns = [
     path("health/", ChatbotHealthCheckView.as_view(), name="health-check"),
     path("chat/", ChatAPIView.as_view(), name="chat"),
     path("chat/stream/", ChatStreamAPIView.as_view(), name="chat-stream"),
+    path("upload/", ChatAttachmentUploadView.as_view(), name="chat-upload"),
     path("usage/", UsageView.as_view(), name="usage"),
     path("me/", UserProfileView.as_view(), name="user-profile"),
     path(

@@ -20,6 +20,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_FILE = BASE_DIR / ".env"
 load_dotenv(ENV_FILE)
 
+# Also load the repo-root .env (one level up) so variables placed there are
+# picked up. backend/.env values take precedence (loaded first).
+ROOT_ENV_FILE = BASE_DIR.parent / ".env"
+if ROOT_ENV_FILE.exists():
+    load_dotenv(ROOT_ENV_FILE)
+
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG =True
 
@@ -143,10 +149,26 @@ CHATBOT_POOL_MAX_SIZE = int(os.getenv("CHATBOT_POOL_MAX_SIZE", "2"))
 # RAG (Qdrant vector database) configuration.
 QDRANT_URL = os.getenv("QDRANT_URL")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
-# "local" = offline hashed bag-of-words embeddings (default, no network).
-# "mistral" = real semantic embeddings via MISTRAL_API_KEY.
+# Embedding provider chain (comma-separated). Each is tried in order; local
+# (offline) is always the final fallback. Options: openrouter, huggingface,
+# mistral, local.
 RAG_EMBEDDING_PROVIDER = os.getenv("RAG_EMBEDDING_PROVIDER", "local")
+OPENROUTER_EMBEDDING_MODEL = os.getenv("OPENROUTER_EMBEDDING_MODEL")
+HUGGINGFACE_ACCESS_TOKEN = os.getenv("HUGGINGFACE_ACCESS_TOKEN")
+HUGGINGFACE_EMBEDDING_MODEL = (
+    os.getenv("HUGGINGFACE_EMBEDDING_MODEL")
+    or "sentence-transformers/all-MiniLM-L6-v2"
+)
 MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY")
+
+# Tests must never touch the network or a shared Qdrant: force the offline
+# local embedder and the in-process in-memory Qdrant when running tests.
+import sys as _sys
+
+if "test" in _sys.argv:
+    QDRANT_URL = None
+    QDRANT_API_KEY = None
+    RAG_EMBEDDING_PROVIDER = "local"
 
 
 # Database

@@ -417,10 +417,17 @@ instructions), complementing the exact-match tools.
 
 ### Components (`backend/chatbot/rag.py`)
 
-- **Embeddings** — pluggable via `RAG_EMBEDDING_PROVIDER`:
-  - `local` (default): offline hashed bag-of-words (256-dim, deterministic, no
-    network) — used in dev and tests.
-  - `mistral`: real semantic embeddings (1024-dim) via `MISTRAL_API_KEY`.
+- **Embeddings** — pluggable ordered chain via `RAG_EMBEDDING_PROVIDER`
+  (comma-separated; `local` is always the final fallback):
+  - `openrouter`: OpenRouter embeddings (`OPENROUTER_EMBEDDING_MODEL`).
+  - `huggingface`: **open-source** embedding model via HF Inference router
+    (`HUGGINGFACE_EMBEDDING_MODEL`, default `sentence-transformers/all-MiniLM-L6-v2`,
+    `HUGGINGFACE_ACCESS_TOKEN`).
+  - `mistral`: `mistral-embed` (`MISTRAL_API_KEY`).
+  - `local`: offline hashed bag-of-words (256→1024-dim, deterministic, no
+    network) — used in dev/tests and as the last resort.
+  Any provider error (429/402/network) falls through to the next, so RAG keeps
+  working even when every hosted provider is out of quota.
 - **Qdrant** — `QDRANT_URL` / `QDRANT_API_KEY` for Qdrant Cloud or self-hosted;
   otherwise an in-process in-memory Qdrant (dev/tests). Collection
   `leadpilot_leads`, cosine distance, one point per lead (UUID5 of `lead_code`),
@@ -444,9 +451,32 @@ instructions), complementing the exact-match tools.
 # Empty QDRANT_URL => in-process in-memory Qdrant (dev). Set for Qdrant Cloud.
 QDRANT_URL=
 QDRANT_API_KEY=
-RAG_EMBEDDING_PROVIDER=local   # or "mistral" (needs MISTRAL_API_KEY)
+# Ordered embedding chain; local is always the final offline fallback.
+RAG_EMBEDDING_PROVIDER=openrouter,huggingface,local
+OPENROUTER_EMBEDDING_MODEL=
+HUGGINGFACE_ACCESS_TOKEN=
+HUGGINGFACE_EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
 MISTRAL_API_KEY=
 ```
+
+Notes:
+- `backend/.env` is loaded first, then the repo-root `.env` fills any missing
+  keys — so variables placed in either file are picked up.
+- All embedders are truncated/padded to a fixed **1024-dim** vector, so the
+  provider can change (or fall back) without recreating the Qdrant collection.
+- A payload index on `user_id` (keyword) is created automatically — required by
+  Qdrant Cloud for per-user filtered search.
+- When `RAG_EMBEDDING_PROVIDER=openrouter` and OpenRouter returns 429 (free
+  daily limit), embeddings transparently fall back to the offline local
+  embedder, so RAG keeps working.
+- **Tests** force `RAG_EMBEDDING_PROVIDER=local` + in-memory Qdrant (no network,
+  no shared cloud) automatically when `manage.py test` runs.
+
+### UI
+
+RAG is entirely server-side: retrieved leads are injected into the system
+prompt before the LLM call. The chat request/response contract is unchanged, so
+no frontend changes are required.
 
 ### Tests
 

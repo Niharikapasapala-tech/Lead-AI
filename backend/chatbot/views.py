@@ -7,6 +7,7 @@ from drf_spectacular.utils import extend_schema
 from django.http import StreamingHttpResponse
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.renderers import BaseRenderer, JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -17,6 +18,7 @@ from .lead_actions import (
     load_lead,
     summarize_lead,
 )
+from .attachments import extract_text, UnsupportedAttachment
 from .models import ChatMessage, Conversation, UserProfile
 from .serializers import (
     ChatSendMessageSerializer,
@@ -201,12 +203,16 @@ class ChatAPIView(APIView):
         user_id = str(request.user.id)
         message = serializer.validated_data["message"]
         conversation_id = serializer.validated_data.get("conversation_id")
+        attachment_name = serializer.validated_data.get("attachment_name", "")
+        attachment_text = serializer.validated_data.get("attachment_text", "")
 
         try:
             conversation, ai_msg, ai_response, extracted_facts = process_chat_message(
                 user_id=user_id,
                 message=message,
                 conversation_id=str(conversation_id) if conversation_id else None,
+                attachment_name=attachment_name,
+                attachment_text=attachment_text,
             )
 
             return Response({
@@ -246,6 +252,23 @@ def _sse_event(name: str, payload: dict) -> str:
     return f"event: {name}\ndata: {json.dumps(payload)}\n\n"
 
 
+class EventStreamRenderer(BaseRenderer):
+    """DRF renderer so ``Accept: text/event-stream`` passes content negotiation.
+
+    The streaming view returns a ``StreamingHttpResponse`` directly, so this is
+    only used to render non-streaming error responses; those are JSON-encoded.
+    """
+
+    media_type = "text/event-stream"
+    format = "event-stream"
+    charset = None
+
+    def render(self, data, accepted_media_type=None, renderer_context=None):
+        if isinstance(data, (bytes, str)):
+            return data
+        return json.dumps(data)
+
+
 class ChatStreamAPIView(APIView):
     """
     Streaming chat endpoint. Returns a text/event-stream of `meta`, `token`,
@@ -253,6 +276,7 @@ class ChatStreamAPIView(APIView):
     """
     permission_classes = [IsAuthenticated]
     throttle_classes = [AIChatThrottle]
+    renderer_classes = [EventStreamRenderer, JSONRenderer]
 
     @extend_schema(request=ChatSendMessageSerializer, responses={200: None})
     def post(self, request):
@@ -262,10 +286,12 @@ class ChatStreamAPIView(APIView):
         user_id = str(request.user.id)
         message = serializer.validated_data["message"]
         conversation_id = serializer.validated_data.get("conversation_id")
+        attachment_name = serializer.validated_data.get("attachment_name", "")
+        attachment_text = serializer.validated_data.get("attachment_text", "")
 
         try:
-            conversation, user_context = prepare_turn(
-                user_id, message, conversation_id
+            conversation, user_context, llm_message = prepare_turn(
+                user_id, message, conversation_id, attachment_name, attachment_text
             )
         except ConversationNotFound as err:
             return Response(
@@ -290,7 +316,7 @@ class ChatStreamAPIView(APIView):
                     },
                 )
                 for kind, payload in stream_turn_events(
-                    conversation, message, user_context, user_id, usage
+                    conversation, llm_message, user_context, user_id, usage
                 ):
                     if kind == "token":
                         chunks.append(payload)
@@ -299,7 +325,7 @@ class ChatStreamAPIView(APIView):
                         yield _sse_event("tool", {"name": payload})
                 full_text = "".join(chunks).strip()
                 ai_msg, _facts = finish_turn(
-                    conversation, user_id, message, full_text, usage
+                    conversation, user_id, llm_message, full_text, usage
                 )
                 yield _sse_event("done", {"message_id": str(ai_msg.id)})
             except Exception as err:  # noqa: BLE001
@@ -496,5 +522,52 @@ class LeadDraftEmailView(APIView):
 
         return Response(
             {"success": True, "data": data},
+            status=status.HTTP_200_OK,
+        )
+
+
+class ChatAttachmentUploadView(APIView):
+    """POST /api/v1/chatbot/upload/ — extract text from an uploaded file.
+
+    Accepts multipart form data with a ``file`` field and returns the extracted
+    plain text (truncated) so the frontend can attach it to the next chat
+    message. Supports text files, PDF and DOCX.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ConversationThrottle]
+
+    @extend_schema(request=None, responses={200: None})
+    def post(self, request):
+        upload = request.FILES.get("file")
+        if not upload:
+            return Response(
+                {"success": False, "message": "No file was uploaded."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            text = extract_text(upload.name, upload.read())
+        except UnsupportedAttachment as err:
+            return Response(
+                {"success": False, "message": str(err)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as err:  # noqa: BLE001
+            logger.exception("Attachment extraction failed: %s", err)
+            return Response(
+                {"success": False, "message": "Could not read the file."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(
+            {
+                "success": True,
+                "data": {
+                    "filename": upload.name,
+                    "content_type": getattr(upload, "content_type", ""),
+                    "text": text,
+                },
+            },
             status=status.HTTP_200_OK,
         )

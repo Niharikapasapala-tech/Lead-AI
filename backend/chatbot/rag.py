@@ -27,8 +27,10 @@ from leads.models import Lead
 logger = logging.getLogger(__name__)
 
 COLLECTION = "leadpilot_leads"
-LOCAL_DIM = 256
-MISTRAL_DIM = 1024
+# Fixed vector dimension for the collection. All embedders (local / OpenRouter /
+# Mistral) are truncated or padded to this size, so the provider can change (or
+# fall back) without recreating the collection.
+RAG_DIM = 1024
 _NAMESPACES = uuid.NAMESPACE_URL
 
 
@@ -36,8 +38,17 @@ def _provider() -> str:
     return (getattr(settings, "RAG_EMBEDDING_PROVIDER", "local") or "local").lower()
 
 
+def _providers() -> list:
+    """Ordered embedding provider chain (local is always the final fallback)."""
+    raw = getattr(settings, "RAG_EMBEDDING_PROVIDER", "local") or "local"
+    chain = [p.strip().lower() for p in raw.split(",") if p.strip()]
+    if "local" not in chain:
+        chain.append("local")
+    return chain
+
+
 def embed_dim() -> int:
-    return MISTRAL_DIM if _provider() == "mistral" else LOCAL_DIM
+    return RAG_DIM
 
 
 _client = None
@@ -76,18 +87,56 @@ def _ensure_collection(client: QdrantClient) -> None:
             ),
         )
         logger.info("Created Qdrant collection %s (dim=%s)", COLLECTION, embed_dim())
+    # A payload index on user_id is required to filter per-user (Qdrant Cloud
+    # rejects filtered search without it).
+    try:
+        client.create_payload_index(
+            collection_name=COLLECTION,
+            field_name="user_id",
+            field_schema=models.PayloadSchemaType.KEYWORD,
+        )
+    except Exception as err:  # noqa: BLE001 - index may already exist
+        logger.debug("payload index user_id: %s", err)
+
+
+def _fit(vec: list) -> list:
+    """Truncate/pad a vector to ``RAG_DIM`` and L2-normalize it."""
+    v = np.asarray(vec, dtype=np.float32).ravel()
+    if v.size < RAG_DIM:
+        v = np.pad(v, (0, RAG_DIM - v.size))
+    elif v.size > RAG_DIM:
+        v = v[:RAG_DIM]
+    norm = float(np.linalg.norm(v))
+    if norm > 0:
+        v = v / norm
+    return v.tolist()
 
 
 def _local_embed(text: str) -> list:
-    dim = LOCAL_DIM
-    vec = np.zeros(dim, dtype=np.float32)
+    vec = np.zeros(RAG_DIM, dtype=np.float32)
     for token in (text or "").lower().split():
         h = int(hashlib.md5(token.encode("utf-8")).hexdigest(), 16)
-        vec[h % dim] += 1.0
-    norm = float(np.linalg.norm(vec))
-    if norm > 0:
-        vec = vec / norm
-    return vec.tolist()
+        vec[h % RAG_DIM] += 1.0
+    return _fit(vec.tolist())
+
+
+def _openrouter_embed(texts: list) -> list:
+    import requests
+
+    key = getattr(settings, "OPENROUTER_API_KEY", None)
+    model = getattr(settings, "OPENROUTER_EMBEDDING_MODEL", None)
+    base = (
+        getattr(settings, "OPENROUTER_API_BASE_URL", None)
+        or "https://openrouter.ai/api/v1"
+    )
+    resp = requests.post(
+        base.rstrip("/") + "/embeddings",
+        headers={"Authorization": f"Bearer {key}"},
+        json={"model": model, "input": texts},
+        timeout=40,
+    )
+    resp.raise_for_status()
+    return [item["embedding"] for item in resp.json()["data"]]
 
 
 def _mistral_embed(texts: list) -> list:
@@ -104,10 +153,58 @@ def _mistral_embed(texts: list) -> list:
     return [item["embedding"] for item in resp.json()["data"]]
 
 
+def _huggingface_embed(texts: list) -> list:
+    """Embed with an open-source model via the HF Inference router.
+
+    Uses ``HUGGINGFACE_EMBEDDING_MODEL`` (default all-MiniLM-L6-v2) and
+    ``HUGGINGFACE_ACCESS_TOKEN``.
+    """
+    import requests
+
+    token = getattr(settings, "HUGGINGFACE_ACCESS_TOKEN", None)
+    model = (
+        getattr(settings, "HUGGINGFACE_EMBEDDING_MODEL", None)
+        or "sentence-transformers/all-MiniLM-L6-v2"
+    )
+    url = f"https://router.huggingface.co/hf-inference/models/{model}"
+    vectors = []
+    for text in texts:
+        resp = requests.post(
+            url,
+            headers={"Authorization": f"Bearer {token}"},
+            json={"inputs": text, "options": {"wait_for_model": True}},
+            timeout=60,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        # The feature-extraction endpoint may return nested lists.
+        vec = data[0] if isinstance(data, list) and data and isinstance(data[0], list) else data
+        vectors.append(vec)
+    return vectors
+
+
 def embed_texts(texts: list) -> list:
-    """Embed a list of strings into vectors (list of float lists)."""
-    if _provider() == "mistral" and getattr(settings, "MISTRAL_API_KEY", None):
-        return _mistral_embed(texts)
+    """Embed strings into fixed-size (RAG_DIM) vectors.
+
+    Tries each configured provider in order (``RAG_EMBEDDING_PROVIDER`` may be a
+    comma-separated chain, e.g. ``openrouter,huggingface,local``). Any provider
+    error (429/402/network) falls through to the next; ``local`` (offline) is
+    always the final fallback so RAG keeps working.
+    """
+    for provider in _providers():
+        try:
+            if provider == "openrouter" and getattr(
+                settings, "OPENROUTER_EMBEDDING_MODEL", None
+            ):
+                return [_fit(v) for v in _openrouter_embed(texts)]
+            if provider == "huggingface" and getattr(
+                settings, "HUGGINGFACE_ACCESS_TOKEN", None
+            ):
+                return [_fit(v) for v in _huggingface_embed(texts)]
+            if provider == "mistral" and getattr(settings, "MISTRAL_API_KEY", None):
+                return [_fit(v) for v in _mistral_embed(texts)]
+        except Exception as err:  # noqa: BLE001
+            logger.warning("Embedding provider '%s' failed (%s); trying next", provider, err)
     return [_local_embed(t) for t in texts]
 
 

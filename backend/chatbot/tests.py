@@ -437,6 +437,24 @@ class ChatStreamViewTests(TestCase):
         self.assertIsNotNone(assistant)
         self.assertEqual(assistant.content, "Hello")
 
+    def test_stream_accepts_event_stream_accept_header(self):
+        import unittest.mock as mock
+
+        def fake_stream(conversation, message, user_context, user_id, response_usage=None):
+            return iter([("token", "Hi"), ("done", "Hi")])
+
+        with mock.patch(
+            "chatbot.views.stream_turn_events", side_effect=fake_stream
+        ):
+            resp = self.client.post(
+                "/api/v1/chatbot/chat/stream/",
+                {"message": "Hello there"},
+                format="json",
+                HTTP_ACCEPT="text/event-stream",
+            )
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "text/event-stream")
+
     def test_stream_error_event_on_failure(self):
         import unittest.mock as mock
 

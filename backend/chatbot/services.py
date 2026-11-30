@@ -33,12 +33,17 @@ def prepare_turn(
     user_id: str,
     message: str,
     conversation_id: Optional[str] = None,
+    attachment_name: str = "",
+    attachment_text: str = "",
 ):
     """Step 1 (shared by streaming & non-streaming): load/create the
     conversation, persist the user message, ensure a UserProfile exists and
     build the cross-conversation user memory context.
 
-    Returns ``(conversation, user_context)``.
+    If an attachment is provided, its extracted text is appended to the message
+    sent to the LLM (the stored user message only gains a small 📎 marker).
+
+    Returns ``(conversation, user_context, llm_message)``.
     """
     if conversation_id:
         try:
@@ -53,11 +58,14 @@ def prepare_turn(
             title=auto_generate_title(message),
         )
 
-    # Record user message
+    # Record user message (visible text + a small attachment marker).
+    stored_content = message
+    if attachment_name:
+        stored_content = f"{message}\n\n📎 {attachment_name}"
     ChatMessage.objects.create(
         conversation=conversation,
         role="user",
-        content=message,
+        content=stored_content,
     )
 
     # If conversation has default title and this is the first user message, update title
@@ -76,7 +84,16 @@ def prepare_turn(
         user_id,
         user_context if user_context else "(none - no facts saved yet)",
     )
-    return conversation, user_context
+
+    # The message the LLM sees (includes extracted attachment text).
+    llm_message = message
+    if attachment_text:
+        label = attachment_name or "attachment"
+        llm_message = (
+            f"{message}\n\n[Attached file: {label}]\n{attachment_text}"
+        )
+
+    return conversation, user_context, llm_message
 
 
 def finish_turn(
@@ -180,6 +197,8 @@ def process_chat_message(
     user_id: str,
     message: str,
     conversation_id: Optional[str] = None,
+    attachment_name: str = "",
+    attachment_text: str = "",
 ) -> Tuple[Conversation, ChatMessage, str, dict]:
     """
     Processes a user message for a conversation (non-streaming):
@@ -189,10 +208,12 @@ def process_chat_message(
 
     Returns (conversation, ai_message, ai_response, extracted_facts).
     """
-    conversation, user_context = prepare_turn(user_id, message, conversation_id)
-    ai_response, usage = run_turn(conversation, message, user_context, user_id)
+    conversation, user_context, llm_message = prepare_turn(
+        user_id, message, conversation_id, attachment_name, attachment_text
+    )
+    ai_response, usage = run_turn(conversation, llm_message, user_context, user_id)
     ai_msg_obj, extracted_facts = finish_turn(
-        conversation, user_id, message, ai_response, usage
+        conversation, user_id, llm_message, ai_response, usage
     )
     return conversation, ai_msg_obj, ai_response, extracted_facts
 
