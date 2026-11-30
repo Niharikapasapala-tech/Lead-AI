@@ -1,276 +1,232 @@
 
-import { demoLeads } from '../data/demoLeads.js'
+import api from './apiClient'
 
-const STORAGE_KEY = 'lead-pilot-leads-v1'
+// Convert frontend lead fields into Django API fields.
+function mapToBackend(lead = {}) {
+  const data = {}
 
-const delay = (ms = 300) =>
-  new Promise((resolve) => setTimeout(resolve, ms))
+  // Copy only fields that were actually provided.
+  const fieldMap = {
+    name: 'name',
+    email: 'email',
+    phone: 'phone',
+    company: 'company',
+    source: 'source',
+    city: 'city',
+    budget: 'budget',
+    tags: 'tags',
+    notes: 'note',
+    note: 'note',
+  }
 
-function createError(status, message, fields = {}) {
-  return { status, message, fields }
+  Object.entries(fieldMap).forEach(([frontendKey, backendKey]) => {
+    if (
+      Object.prototype.hasOwnProperty.call(lead, frontendKey) &&
+      lead[frontendKey] !== undefined
+    ) {
+      data[backendKey] = lead[frontendKey]
+    }
+  })
+
+  // Support both followUpAt and followUpDate.
+  if (
+    Object.prototype.hasOwnProperty.call(lead, 'followUpAt') ||
+    Object.prototype.hasOwnProperty.call(lead, 'followUpDate') ||
+    Object.prototype.hasOwnProperty.call(lead, 'follow_up_date')
+  ) {
+    const dateValue =
+      lead.followUpAt ??
+      lead.followUpDate ??
+      lead.follow_up_date
+
+    data.follow_up_date = formatDateForBackend(dateValue)
+  }
+
+  return data
 }
 
-// Add default values to sample and stored leads
-function withDefaults(lead, index = 0) {
+// Django DateField requires YYYY-MM-DD.
+function formatDateForBackend(value) {
+  if (!value) return null
+
+  // Handle JavaScript Date objects without UTC date shifting.
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) {
+      throw new Error('Invalid follow-up date.')
+    }
+
+    const year = value.getFullYear()
+    const month = String(value.getMonth() + 1).padStart(2, '0')
+    const day = String(value.getDate()).padStart(2, '0')
+
+    return `${year}-${month}-${day}`
+  }
+
+  const dateString = String(value).trim()
+
+  // Already YYYY-MM-DD or an ISO date-time string.
+  if (/^\d{4}-\d{2}-\d{2}/.test(dateString)) {
+    return dateString.slice(0, 10)
+  }
+
+  // Support DD/MM/YYYY.
+  const indianDateMatch = dateString.match(
+    /^(\d{2})\/(\d{2})\/(\d{4})$/
+  )
+
+  if (indianDateMatch) {
+    const [, day, month, year] = indianDateMatch
+    return `${year}-${month}-${day}`
+  }
+
+  throw new Error(
+    'Invalid follow-up date. Expected YYYY-MM-DD.'
+  )
+}
+
+// Convert Django response fields into frontend fields.
+function mapFromBackend(lead = {}) {
   return {
     ...lead,
-    source: lead.source || lead.tags?.[0] || 'Website',
-    notes: lead.notes || lead.tags?.slice(1).join(', ') || '',
-    followUpAt: lead.followUpAt || '',
-    followUpDone: Boolean(lead.followUpDone),
-    createdAt:
-      lead.createdAt ||
-      new Date(Date.now() - index * 86400000).toISOString(),
+    id: lead.id || lead.lead_code,
+    notes: lead.note || '',
+    followUpAt: lead.follow_up_date || '',
+    createdAt: lead.created_at,
+    updatedAt: lead.updated_at,
   }
 }
-
-// Read leads from localStorage
-function getStoredLeads() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY)
-
-    if (saved !== null) {
-      const parsed = JSON.parse(saved)
-
-      if (!Array.isArray(parsed)) {
-        throw new Error('Stored leads data is invalid')
-      }
-
-      return parsed.map(withDefaults)
-    }
-
-    const initial = demoLeads.map(withDefaults)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(initial))
-
-    return initial
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to read leads from storage')
+// Convert UI sort/filter values into Django query params.
+function buildListParams(params = {}) {
+  const query = {}
+  const sortMap = {
+    Newest: '-created_at',
+    Oldest: 'created_at',
+    'Score: high to low': '-score',
+    'Score: low to high': 'score',
   }
+  const categories = ['Hot', 'Warm', 'Cold']
+  const statuses = ['New', 'Contacted', 'Qualified', 'Won', 'Lost']
+
+  if (params.search) query.search = params.search
+  if (params.sort && sortMap[params.sort]) query.ordering = sortMap[params.sort]
+  if (categories.includes(params.filter)) query.category = params.filter
+  if (statuses.includes(params.filter)) query.status = params.filter
+  if (params.page) query.page = params.page
+  if (params.pageSize) query.page_size = params.pageSize
+
+  return query
+}
+function extractLeads(responseData) {
+  if (Array.isArray(responseData)) return responseData
+  if (Array.isArray(responseData?.items)) return responseData.items
+  if (Array.isArray(responseData?.results)) return responseData.results
+  return []
 }
 
-// Save leads to localStorage
-function saveStoredLeads(leads) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(leads))
-  } catch {
-    throw createError(500, 'Unable to save leads to storage')
-  }
-}
+// The backend only accepts page sizes of 10, 25 or 50.
+const MAX_PAGE_SIZE = 50
 
-// Generate the next lead ID
-function nextLeadId(leads) {
-  const highest = leads.reduce((max, lead) => {
-    const value =
-      Number(String(lead.id || '').replace(/\D/g, '')) || 0
+// Get leads. Callers that ask for more than MAX_PAGE_SIZE leads (or give no
+// page size) get every lead: the backend pages are fetched one by one.
+export async function listLeads(params = {}) {
+  const wantsAll = !params.pageSize || params.pageSize > MAX_PAGE_SIZE
 
-    return Math.max(max, value)
-  }, 0)
-
-  return `LEAD-${String(highest + 1).padStart(4, '0')}`
-}
-
-// Validate lead fields
-function validateLead(data) {
-  const fields = {}
-
-  if (!String(data.name || '').trim()) {
-    fields.name = 'Name is required'
-  }
-
-  if (!String(data.email || '').trim()) {
-    fields.email = 'Email is required'
-  } else if (
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())
-  ) {
-    fields.email = 'Enter a valid email address'
-  }
-
-  if (!String(data.phone || '').trim()) {
-    fields.phone = 'Phone number is required'
-  } else if (!/^\d{10}$/.test(data.phone.trim())) {
-    fields.phone = 'Phone number must contain 10 digits'
-  }
-
-  if (Object.keys(fields).length > 0) {
-    throw createError(400, 'Please check the entered details', fields)
-  }
-}
-
-// 1. List leads with search, filter, sorting and pagination
-export async function listLeads({
-  search = '',
-  status = 'All',
-  sort = 'Newest',
-  page = 1,
-  pageSize = 10,
-} = {}) {
-  await delay()
-
-  try {
-    let leads = getStoredLeads()
-    const query = String(search).trim().toLowerCase()
-
-    if (query) {
-      leads = leads.filter((lead) =>
-        [lead.name, lead.email, lead.phone, lead.company].some(
-          (value) =>
-            String(value || '').toLowerCase().includes(query)
-        )
-      )
-    }
-
-    if (status !== 'All') {
-      leads = leads.filter((lead) => lead.status === status)
-    }
-
-    leads = [...leads]
-
-    switch (sort) {
-      case 'Oldest':
-        leads.sort(
-          (a, b) =>
-            new Date(a.createdAt || 0) -
-            new Date(b.createdAt || 0)
-        )
-        break
-
-      case 'Score: high to low':
-        leads.sort((a, b) => (b.score || 0) - (a.score || 0))
-        break
-
-      case 'Score: low to high':
-        leads.sort((a, b) => (a.score || 0) - (b.score || 0))
-        break
-
-      default:
-        leads.sort(
-          (a, b) =>
-            new Date(b.createdAt || 0) -
-            new Date(a.createdAt || 0)
-        )
-    }
-
-    const total = leads.length
-    const safePageSize = Math.max(1, Number(pageSize) || 10)
-    const totalPages = Math.ceil(total / safePageSize)
-
-    const safePage = Math.max(
-      1,
-      Math.min(Number(page) || 1, Math.max(1, totalPages))
-    )
-
-    const start = (safePage - 1) * safePageSize
+  if (!wantsAll) {
+    const response = await api.get('/leads/', { params: buildListParams(params) })
+    const responseData = response.data
+    const leads = extractLeads(responseData)
 
     return {
-      items: leads.slice(start, start + safePageSize),
-      total,
+      items: leads.map(mapFromBackend),
+      total: responseData?.total ?? responseData?.count ?? leads.length,
     }
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to load leads')
+  }
+
+  const leads = []
+  let page = 1
+  let total = 0
+
+  for (;;) {
+    const response = await api.get('/leads/', {
+      params: buildListParams({ ...params, page, pageSize: MAX_PAGE_SIZE }),
+    })
+    const responseData = response.data
+    const pageLeads = extractLeads(responseData)
+
+    leads.push(...pageLeads)
+    total = responseData?.total ?? responseData?.count ?? leads.length
+
+    if (!responseData?.next || pageLeads.length === 0) break
+    page += 1
+  }
+
+  return {
+    items: leads.map(mapFromBackend),
+    total,
   }
 }
 
-// 2. Get one lead by ID
+// Get one lead.
 export async function getLead(id) {
-  await delay()
-
-  try {
-    const lead = getStoredLeads().find((item) => item.id === id)
-
-    if (!lead) {
-      throw createError(404, 'Lead not found')
-    }
-
-    return lead
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to get lead')
+  if (!id) {
+    throw new Error('Lead ID is required.')
   }
+
+  const response = await api.get(`/leads/${id}/`)
+
+  return mapFromBackend(response.data)
 }
 
-// 3. Create a new lead
-export async function createLead(data) {
-  await delay()
-
-  try {
-    validateLead(data)
-
-    const leads = getStoredLeads()
-    const now = new Date().toISOString()
-
-    const newLead = {
-      ...withDefaults(data),
-      id: nextLeadId(leads),
-      createdAt: now,
-      updatedAt: now,
-      score: data.score ?? 0,
-      tags: data.tags ?? [],
-      followUpDone: Boolean(data.followUpDone),
-    }
-
-    saveStoredLeads([newLead, ...leads])
-
-    return newLead
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to create lead')
+// Create a lead.
+export async function createLead(leadData) {
+  if (!leadData?.name?.trim()) {
+    throw new Error('Lead name is required.')
   }
+
+  const payload = mapToBackend(leadData)
+
+  const response = await api.post('/leads/', payload)
+
+  return mapFromBackend(response.data)
 }
 
-// 4. Update an existing lead
-export async function updateLead(id, data) {
-  await delay()
-
-  try {
-    const leads = getStoredLeads()
-    const index = leads.findIndex((item) => item.id === id)
-
-    if (index === -1) {
-      throw createError(404, 'Lead not found')
-    }
-
-    const updatedData = {
-      ...leads[index],
-      ...data,
-    }
-
-    validateLead(updatedData)
-
-    const updatedLead = {
-      ...updatedData,
-      id,
-      updatedAt: new Date().toISOString(),
-    }
-
-    leads[index] = updatedLead
-    saveStoredLeads(leads)
-
-    return updatedLead
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to update lead')
+// Update an existing lead.
+export async function updateLead(id, updates) {
+  if (!id) {
+    throw new Error('Lead ID is required.')
   }
+
+  const payload = mapToBackend(updates)
+
+  const response = await api.patch(
+    `/leads/${id}/`,
+    payload
+  )
+
+  return mapFromBackend(response.data)
 }
 
-// 5. Delete a lead
+// Delete a lead.
 export async function deleteLead(id) {
-  await delay()
-
-  try {
-    const leads = getStoredLeads()
-    const exists = leads.some((item) => item.id === id)
-
-    if (!exists) {
-      throw createError(404, 'Lead not found')
-    }
-
-    saveStoredLeads(leads.filter((item) => item.id !== id))
-
-    return
-  } catch (error) {
-    if (error.status) throw error
-    throw createError(500, 'Unable to delete lead')
+  if (!id) {
+    throw new Error('Lead ID is required.')
   }
+
+  await api.delete(`/leads/${id}/`)
+
+  return true
+}
+ // Change the status of a lead.
+export async function changeLeadStatus(id, status) {
+  if (!id) {
+    throw new Error('Lead ID is required.')
+  }
+
+  if (!status) {
+    throw new Error('Status is required.')
+  }
+
+  const response = await api.post(`/leads/${id}/status/`, { status })
+
+  return mapFromBackend(response.data)
 }
