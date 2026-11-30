@@ -79,6 +79,22 @@
 .lead-activity__content time {
   font-size: 12px;
   color: #9ca3af;
+  cursor: help;
+}
+
+.lead-activity__load-more {
+  padding: 9px 16px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #2563eb;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lead-activity__load-more:hover {
+  background: #eff6ff;
 }
 
 @media (max-width: 600px) {
@@ -86,4 +102,3 @@
     padding: 14px;
   }
 }
-

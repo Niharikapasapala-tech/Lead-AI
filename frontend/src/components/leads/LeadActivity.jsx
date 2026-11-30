@@ -1,4 +1,5 @@
 
+import { useState } from 'react'
 import './LeadActivity.css'
 
 const sampleActivities = [
@@ -23,30 +24,112 @@ const sampleActivities = [
     message: 'Lead contact details were updated.',
     date: '2026-11-30T11:00:00',
   },
+  {
+    id: 4,
+    type: 'status',
+    title: 'Status changed',
+    message: 'Lead status changed from Warm to Hot.',
+    date: '2026-11-30T12:00:00',
+  },
+  {
+    id: 5,
+    type: 'updated',
+    title: 'Lead updated',
+    message: 'Lead company information was updated.',
+    date: '2026-11-30T13:00:00',
+  },
+  {
+    id: 6,
+    type: 'created',
+    title: 'Follow-up added',
+    message: 'A new follow-up activity was added.',
+    date: '2026-11-30T14:00:00',
+  },
 ]
 
+function getRelativeTime(date) {
+  const now = new Date()
+  const activityDate = new Date(date)
+
+  const difference = Math.max(
+    0,
+    Math.floor((now - activityDate) / 1000)
+  )
+
+  if (difference < 60) return 'Just now'
+
+  const minutes = Math.floor(difference / 60)
+
+  if (minutes < 60) {
+    return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`
+  }
+
+  const hours = Math.floor(minutes / 60)
+
+  if (hours < 24) {
+    return `${hours} ${hours === 1 ? 'hour' : 'hours'} ago`
+  }
+
+  const days = Math.floor(hours / 24)
+
+  if (days === 1) return 'Yesterday'
+
+  return `${days} days ago`
+}
+
 function LeadActivity() {
+  const [visibleCount, setVisibleCount] = useState(3)
+
+  const visibleActivities = sampleActivities.slice(0, visibleCount)
+
+  function handleLoadMore() {
+    setVisibleCount((previousCount) => previousCount + 3)
+  }
+
   return (
     <section className="lead-activity">
-      <h3 className="lead-activity__heading">Activity Timeline</h3>
+      <h3 className="lead-activity__heading">
+        Activity Timeline
+      </h3>
 
       <div className="lead-activity__list">
-        {sampleActivities.map((activity) => (
+        {visibleActivities.map((activity) => (
           <div className="lead-activity__item" key={activity.id}>
-            <div className={`lead-activity__icon lead-activity__icon--${activity.type}`}>
-              {activity.type === 'created' ? '+' : activity.type === 'status' ? '↻' : '✎'}
+            <div
+              className={`lead-activity__icon lead-activity__icon--${activity.type}`}
+            >
+              {activity.type === 'created'
+                ? '+'
+                : activity.type === 'status'
+                  ? '↻'
+                  : '✎'}
             </div>
 
             <div className="lead-activity__content">
               <h4>{activity.title}</h4>
+
               <p>{activity.message}</p>
-              <time dateTime={activity.date}>
-                {new Date(activity.date).toLocaleString()}
+
+              <time
+                dateTime={activity.date}
+                title={new Date(activity.date).toLocaleString()}
+              >
+                {getRelativeTime(activity.date)}
               </time>
             </div>
           </div>
         ))}
       </div>
+
+      {visibleCount < sampleActivities.length && (
+        <button
+          className="lead-activity__load-more"
+          type="button"
+          onClick={handleLoadMore}
+        >
+          Load more
+        </button>
+      )}
     </section>
   )
 }
