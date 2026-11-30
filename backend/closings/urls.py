@@ -1,13 +1,12 @@
-
 from rest_framework.routers import DefaultRouter
-from .views import ClosingViewSet
+from .views import LeadClosingViewSet
 
 router = DefaultRouter()
 
 router.register(
-    "closings",
-    ClosingViewSet,
-    basename="closing",
+    r"closings",
+    LeadClosingViewSet,
+    basename="closing"
 )
 
 urlpatterns = router.urls

@@ -90,6 +90,8 @@ def build_view(spec: Endpoint):
 
 
 class HealthView(APIView):
+    # Public endpoint: skip token parsing so a stale Clerk cookie can't 401 it.
+    authentication_classes = []
     permission_classes = [AllowAny]
     throttle_classes = [AnonRateThrottle, UserRateThrottle]
 

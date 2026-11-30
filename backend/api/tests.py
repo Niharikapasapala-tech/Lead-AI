@@ -1,8 +1,8 @@
 import time
-from .models import ClerkUserProfile
+from .models import UserProfile
 from types import SimpleNamespace
 from unittest.mock import patch
-from .models import ClerkUserProfile
+from .models import UserProfile
 
 import jwt
 from clerk_backend_api.security.types import AuthErrorReason
@@ -23,9 +23,10 @@ class EndpointTests(TestCase):
             id="user_test123",
             pk="user_test123",  # Required by DRF UserRateThrottle
             payload={
-    "email": "test@example.com",
-    "full_name": "Test User",
-},
+                "sub": "user_test123",
+                "email": "test@example.com",
+                "full_name": "Test User",
+            },
             is_authenticated=True,
             is_anonymous=False,
             is_active=True,
@@ -148,7 +149,7 @@ class EndpointTests(TestCase):
         first_data = first_response.json()
 
         self.assertEqual(
-            ClerkUserProfile.objects.filter(
+            UserProfile.objects.filter(
                 clerk_id="user_test123"
             ).count(),
             1,
@@ -164,7 +165,7 @@ class EndpointTests(TestCase):
         self.assertEqual(first_data["id"], second_data["id"])
 
         self.assertEqual(
-            ClerkUserProfile.objects.filter(
+            UserProfile.objects.filter(
                 clerk_id="user_test123"
             ).count(),
             1,
@@ -172,7 +173,7 @@ class EndpointTests(TestCase):
 
     
     def create_test_profile(self):
-        return ClerkUserProfile.objects.create(
+        return UserProfile.objects.create(
             clerk_id="user_test123",
             email="test@example.com",
             full_name="Test User",
@@ -290,27 +291,27 @@ class ClerkAuthenticationTests(TestCase):
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
 
     
-@patch("api.clerk_auth.authenticate_request")
-def test_valid_token_returns_user(self, mock_authenticate):
-    token = self.generate_token()
-    mock_authenticate.return_value = self.signed_in_state(token)
-    self.authenticate_with(token)
+    @patch("api.clerk_auth.authenticate_request")
+    def test_valid_token_returns_user(self, mock_authenticate):
+        token = self.generate_token()
+        mock_authenticate.return_value = self.signed_in_state(token)
+        self.authenticate_with(token)
 
-    res = self.client.get("/api/v1/me/")
+        res = self.client.get("/api/v1/me/")
 
-    self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.status_code, 200, res.content)
 
-    data = res.json()
+        data = res.json()
 
-    self.assertEqual(data["clerk_id"], self.user_id)
-    self.assertEqual(data["email"], "clerk@example.com")
-    self.assertEqual(data["full_name"], "Clerk Test User")
-    self.assertIsNone(data["phone"])
+        self.assertEqual(data["clerk_id"], self.user_id)
+        self.assertEqual(data["email"], "clerk@example.com")
+        self.assertEqual(data["full_name"], "Clerk Test User")
+        self.assertIsNone(data["phone"])
 
-    self.assertIn("id", data)
-    self.assertIn("created_at", data)
+        self.assertIn("id", data)
+        self.assertIn("created_at", data)
 
-    mock_authenticate.assert_called_once()
+        mock_authenticate.assert_called_once()
 
     @patch("api.clerk_auth.authenticate_request")
     def test_valid_token_can_call_throttled_task_endpoint(self, mock_authenticate):

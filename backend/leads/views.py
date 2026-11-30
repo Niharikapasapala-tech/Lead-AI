@@ -14,11 +14,16 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Lead
-from .serializers import LeadSerializer
+from .serializers import CallbackSerializer, LeadSerializer
 from .services import (
     next_lead_code,
     score_and_category,
     can_move,
+    create_callback,
+    delete_callback,
+    get_callback_for_user,
+    list_callbacks_for_user,
+    update_callback,
 )
 
 
@@ -376,3 +381,60 @@ class FollowUpView(APIView):
             "count": qs.count(),
             "results": serializer.data,
         })
+
+
+class CallbackListCreateView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        callbacks = list_callbacks_for_user(request.user.id)
+        serializer = CallbackSerializer(callbacks, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        serializer = CallbackSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        callback = create_callback(
+            validated_data=serializer.validated_data,
+            user_id=request.user.id,
+        )
+
+        return Response(
+            CallbackSerializer(callback).data,
+            status=http_status.HTTP_201_CREATED,
+        )
+
+
+class CallbackDetailView(APIView):
+
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, callback_id):
+        callback = get_callback_for_user(
+            callback_id=callback_id,
+            user_id=request.user.id,
+        )
+        serializer = CallbackSerializer(
+            callback,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        callback = update_callback(
+            callback=callback,
+            validated_data=serializer.validated_data,
+            user_id=request.user.id,
+        )
+
+        return Response(CallbackSerializer(callback).data)
+
+    def delete(self, request, callback_id):
+        callback = get_callback_for_user(
+            callback_id=callback_id,
+            user_id=request.user.id,
+        )
+        delete_callback(callback)
+        return Response(status=http_status.HTTP_204_NO_CONTENT)

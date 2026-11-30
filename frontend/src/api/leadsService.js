@@ -116,28 +116,53 @@ function buildListParams(params = {}) {
 
   return query
 }
-// Get all leads.
+function extractLeads(responseData) {
+  if (Array.isArray(responseData)) return responseData
+  if (Array.isArray(responseData?.items)) return responseData.items
+  if (Array.isArray(responseData?.results)) return responseData.results
+  return []
+}
+
+// The backend only accepts page sizes of 10, 25 or 50.
+const MAX_PAGE_SIZE = 50
+
+// Get leads. Callers that ask for more than MAX_PAGE_SIZE leads (or give no
+// page size) get every lead: the backend pages are fetched one by one.
 export async function listLeads(params = {}) {
-  const response = await api.get('/leads/', { params: buildListParams(params) })
+  const wantsAll = !params.pageSize || params.pageSize > MAX_PAGE_SIZE
 
-  const responseData = response.data
+  if (!wantsAll) {
+    const response = await api.get('/leads/', { params: buildListParams(params) })
+    const responseData = response.data
+    const leads = extractLeads(responseData)
 
-  let leads = []
+    return {
+      items: leads.map(mapFromBackend),
+      total: responseData?.total ?? responseData?.count ?? leads.length,
+    }
+  }
 
-  if (Array.isArray(responseData)) {
-    leads = responseData
-  } else if (Array.isArray(responseData?.items)) {
-    leads = responseData.items
-  } else if (Array.isArray(responseData?.results)) {
-    leads = responseData.results
+  const leads = []
+  let page = 1
+  let total = 0
+
+  for (;;) {
+    const response = await api.get('/leads/', {
+      params: buildListParams({ ...params, page, pageSize: MAX_PAGE_SIZE }),
+    })
+    const responseData = response.data
+    const pageLeads = extractLeads(responseData)
+
+    leads.push(...pageLeads)
+    total = responseData?.total ?? responseData?.count ?? leads.length
+
+    if (!responseData?.next || pageLeads.length === 0) break
+    page += 1
   }
 
   return {
     items: leads.map(mapFromBackend),
-    total:
-      responseData?.total ??
-      responseData?.count ??
-      leads.length,
+    total,
   }
 }
 
