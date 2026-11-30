@@ -1,0 +1,5 @@
+$kind: collection
+variables:
+  - key: stripe_secret_key_0ijm
+    secret: true
+    disabled: false

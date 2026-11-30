@@ -1,0 +1,15 @@
+$kind: http-request
+name: https://api.clerk.com/v1/sessions/sess_3MH3ozVxFOqg0UfjULnONDTqYSX/tokens
+description: ""
+url: https://api.clerk.com/v1/sessions/sess_3MH3ozVxFOqg0UfjULnONDTqYSX/tokens
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: ""
+auth:
+  type: bearer
+  credentials:
+    token: "{{stripe_secret_key_0ijm}}"
+order: 1000
