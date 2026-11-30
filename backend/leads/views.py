@@ -27,10 +27,7 @@ from .services import (
 )
 
 
-# --------------------------------------------------
 # Pagination
-# --------------------------------------------------
-
 class LeadPagination(PageNumberPagination):
 
     page_size = 10
@@ -55,10 +52,7 @@ class LeadPagination(PageNumberPagination):
         return self.page_size
 
 
-# --------------------------------------------------
 # Duplicate email exception
-# --------------------------------------------------
-
 class DuplicateLeadEmail(APIException):
 
     status_code = http_status.HTTP_409_CONFLICT
@@ -66,10 +60,7 @@ class DuplicateLeadEmail(APIException):
     default_code = "duplicate_email"
 
 
-# --------------------------------------------------
 # Allowed status transitions
-# --------------------------------------------------
-
 STATUS_TRANSITIONS = {
     "New": ["Contacted"],
     "Contacted": ["Qualified", "Lost"],
@@ -79,10 +70,7 @@ STATUS_TRANSITIONS = {
 }
 
 
-# --------------------------------------------------
 # Leads API
-# --------------------------------------------------
-
 class LeadViewSet(viewsets.ModelViewSet):
 
     serializer_class = LeadSerializer
@@ -98,7 +86,6 @@ class LeadViewSet(viewsets.ModelViewSet):
         OrderingFilter,
     ]
 
-    # Search fields from the API guide
     search_fields = [
         "name",
         "email",
@@ -106,7 +93,6 @@ class LeadViewSet(viewsets.ModelViewSet):
         "company",
     ]
 
-    # Only allowed ordering fields from the guide
     ordering_fields = [
         "score",
         "name",
@@ -115,10 +101,6 @@ class LeadViewSet(viewsets.ModelViewSet):
 
     ordering = ["-created_at"]
 
-    # ----------------------------------------------
-    # Get existing UserProfile
-    # ----------------------------------------------
-
     def get_owner_profile(self):
 
         from api.models import UserProfile
@@ -126,10 +108,6 @@ class LeadViewSet(viewsets.ModelViewSet):
         return UserProfile.objects.get(
             clerk_id=self.request.user.id
         )
-
-    # ----------------------------------------------
-    # Get only the logged-in user's leads
-    # ----------------------------------------------
 
     def get_queryset(self):
 
@@ -148,11 +126,6 @@ class LeadViewSet(viewsets.ModelViewSet):
 
         return qs
 
-    # ----------------------------------------------
-    # Create lead
-    # POST /api/v1/leads/
-    # ----------------------------------------------
-
     def perform_create(self, serializer):
 
         owner = self.get_owner_profile()
@@ -160,7 +133,6 @@ class LeadViewSet(viewsets.ModelViewSet):
 
         email = data.get("email")
 
-        # Check duplicate email for this user
         if email and Lead.objects.filter(
             owner=owner,
             email__iexact=email,
@@ -177,18 +149,12 @@ class LeadViewSet(viewsets.ModelViewSet):
             category=category,
         )
 
-    # ----------------------------------------------
-    # Update lead
-    # PATCH /api/v1/leads/{id}/
-    # ----------------------------------------------
-
     def perform_update(self, serializer):
 
         changed_fields = set(serializer.validated_data.keys())
 
         lead = serializer.save()
 
-        # Recalculate only when relevant fields change
         fields_to_recalculate = {
             "email",
             "phone",
@@ -220,11 +186,6 @@ class LeadViewSet(viewsets.ModelViewSet):
                     "updated_at",
                 ]
             )
-
-    # ----------------------------------------------
-    # Change lead status
-    # POST /api/v1/leads/{id}/status/
-    # ----------------------------------------------
 
     @action(detail=True, methods=["post"])
     def status(self, request, id=None):
@@ -269,11 +230,6 @@ class LeadViewSet(viewsets.ModelViewSet):
             status=http_status.HTTP_200_OK,
         )
 
-    # ----------------------------------------------
-    # Lead statistics
-    # GET /api/v1/leads/stats/
-    # ----------------------------------------------
-
     @action(detail=False, methods=["get"])
     def stats(self, request):
 
@@ -293,14 +249,12 @@ class LeadViewSet(viewsets.ModelViewSet):
             else 0
         )
 
-        # Aggregate in the database
         source_counts = (
             qs.values("source")
             .annotate(count=Count("id"))
             .order_by("source")
         )
 
-        # Guide requires a JSON object, not a list
         by_source = {
             item["source"] or "Unknown": item["count"]
             for item in source_counts
@@ -317,11 +271,7 @@ class LeadViewSet(viewsets.ModelViewSet):
         })
 
 
-# --------------------------------------------------
 # Follow-ups API
-# GET /api/v1/follow-ups/?due=today
-# --------------------------------------------------
-
 class FollowUpView(APIView):
 
     permission_classes = [IsAuthenticated]
@@ -351,7 +301,7 @@ class FollowUpView(APIView):
                 follow_up_date__lt=today
             )
 
-        elif due == "week":
+        elif due == "upcoming":
 
             qs = qs.filter(
                 follow_up_date__gte=today,
@@ -364,7 +314,7 @@ class FollowUpView(APIView):
                 {
                     "detail": (
                         "Invalid due filter. "
-                        "Use today, overdue or week."
+                        "Use today, overdue or upcoming."
                     )
                 },
                 status=http_status.HTTP_400_BAD_REQUEST,
@@ -383,6 +333,7 @@ class FollowUpView(APIView):
         })
 
 
+# Callback APIs
 class CallbackListCreateView(APIView):
 
     permission_classes = [IsAuthenticated]
