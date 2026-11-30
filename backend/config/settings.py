@@ -125,6 +125,28 @@ OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL")
 OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL")
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL") or "nvidia/nemotron-3-ultra-550b-a55b:free"
 OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL") or "https://openrouter.ai/api/v1"
+# Comma-separated fallback models tried in order when the primary fails.
+OPENROUTER_FALLBACK_MODELS = os.getenv("OPENROUTER_FALLBACK_MODELS", "")
+
+# Groq (OpenAI-compatible) cross-provider fallback. Groq serves open-source
+# models (Llama/GPT-OSS/Qwen) on its own free tier, so when OpenRouter's
+# shared free-models-per-day quota is exhausted the chat still responds.
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+GROQ_MODEL = os.getenv("GROQ_MODEL") or "openai/gpt-oss-20b"
+GROQ_BASE_URL = os.getenv("GROQ_BASE_URL") or "https://api.groq.com/openai/v1"
+
+# Max connections the chatbot's Postgres pool may open. Keep small: the
+# Supabase pooler (session mode) caps total clients (~15) and the dev
+# autoreloader runs two processes, each with its own pool.
+CHATBOT_POOL_MAX_SIZE = int(os.getenv("CHATBOT_POOL_MAX_SIZE", "2"))
+
+# RAG (Qdrant vector database) configuration.
+QDRANT_URL = os.getenv("QDRANT_URL")
+QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
+# "local" = offline hashed bag-of-words embeddings (default, no network).
+# "mistral" = real semantic embeddings via MISTRAL_API_KEY.
+RAG_EMBEDDING_PROVIDER = os.getenv("RAG_EMBEDDING_PROVIDER", "local")
+MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY")
 
 
 # Database
@@ -152,7 +174,11 @@ else:
             "PASSWORD": _db_env("PASSWORD"),
             "HOST": DATABASE_HOST,
             "PORT": _db_env("PORT", "5432"),
-            "CONN_MAX_AGE": 60,
+            # Close Django's connection after each request. The Supabase
+            # pooler runs in session mode with a small pool_size (~15), and the
+            # dev autoreloader runs two processes, so keeping connections alive
+            # (CONN_MAX_AGE > 0) quickly exhausts the pool.
+            "CONN_MAX_AGE": 0,
             "OPTIONS": {
                 "sslmode": _db_env("SSLMODE", "require"),
             },

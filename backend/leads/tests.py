@@ -537,3 +537,26 @@ class NextLeadCodeTests(TestCase):
         Lead.objects.create(lead_code="LEAD-0007", owner=profile, name="Numbered")
 
         self.assertEqual(next_lead_code(), "LEAD-0008")
+
+
+class LeadCreateAutoProfileTests(TestCase):
+    """Creating a lead auto-creates the api.UserProfile when it is missing."""
+
+    def test_create_lead_creates_profile_when_missing(self):
+        client = APIClient()
+        client.force_authenticate(
+            user=ClerkUser(
+                id="clerk-new-user",
+                payload={"sub": "clerk-new-user", "email": "new@example.com"},
+            )
+        )
+        payload = {
+            "name": "New Lead",
+            "email": "lead@example.com",
+            "phone": "9000000000",
+            "source": "Website",
+        }
+        response = client.post("/api/v1/leads/", payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        profile = UserProfile.objects.get(clerk_id="clerk-new-user")
+        self.assertEqual(profile.email, "new@example.com")

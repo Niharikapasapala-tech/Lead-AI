@@ -1,17 +1,20 @@
 
 from datetime import timedelta
+import logging
 
 from django.db.models import Count
 from django.utils import timezone
 
 from rest_framework import status as http_status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, AuthenticationFailed
 from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+logger = logging.getLogger(__name__)
 
 from .models import Lead
 from .serializers import CallbackSerializer, LeadSerializer
@@ -123,9 +126,32 @@ class LeadViewSet(viewsets.ModelViewSet):
 
         from api.models import UserProfile
 
-        return UserProfile.objects.get(
-            clerk_id=self.request.user.id
+        claims = getattr(self.request.user, "payload", {}) or {}
+        clerk_id = claims.get("sub") or self.request.user.id
+
+        profile = UserProfile.objects.filter(clerk_id=clerk_id).first()
+        if profile:
+            return profile
+
+        email = claims.get("email")
+        if not email:
+            raise AuthenticationFailed(
+                "Email not found in Clerk token. "
+                "Configure Clerk session claims."
+            )
+
+        profile, created = UserProfile.objects.get_or_create(
+            clerk_id=clerk_id,
+            defaults={
+                "email": email,
+                "full_name": claims.get("full_name") or "",
+            },
         )
+
+        if created:
+            logger.info("Created profile for Clerk user: %s", clerk_id)
+
+        return profile
 
     # ----------------------------------------------
     # Get only the logged-in user's leads

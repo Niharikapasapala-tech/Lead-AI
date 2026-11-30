@@ -22,3 +22,5 @@ langgraph-checkpoint-postgres>=3.2.0
 langchain-core>=1.8.0
 langchain-openai>=1.8.0
 psycopg-pool>=3.3.0
+qdrant-client>=1.12
+numpy>=1.26

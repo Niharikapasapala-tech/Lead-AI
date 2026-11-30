@@ -1,11 +1,17 @@
 import logging
 from typing import Optional, Tuple
 
-from django.db import transaction
 from .models import Conversation, ChatMessage, UserProfile
-from .agent import execute_turn, extract_user_facts
+from .agent import execute_turn, extract_user_facts, stream_turn
 
 logger = logging.getLogger(__name__)
+
+_FirstPersonWords = ("i", "i'm", "my", "our", "we")
+_FACT_MIN_LEN = 40
+
+
+class ConversationNotFound(Exception):
+    """Raised when a conversation is missing or owned by another user."""
 
 
 def auto_generate_title(text: str, max_words: int = 6) -> str:
@@ -23,37 +29,32 @@ def auto_generate_title(text: str, max_words: int = 6) -> str:
     return title[:60]
 
 
-def process_chat_message(
+def prepare_turn(
     user_id: str,
     message: str,
     conversation_id: Optional[str] = None,
-) -> Tuple[Conversation, ChatMessage, str, dict]:
-    """
-    Processes a user message for a conversation:
-    1. Loads or creates the Conversation belonging to user_id.
-    2. Records the user's message.
-    3. Ensures a cross-conversation UserProfile exists for the user.
-    4. Builds cross-conversation user memory context and runs LangGraph.
-    5. Records the assistant's response.
-    6. Auto-extracts sales-relevant facts from the user message via LLM
-       (no regex) and merges them into the UserProfile.
-    7. Updates conversation title if needed.
+):
+    """Step 1 (shared by streaming & non-streaming): load/create the
+    conversation, persist the user message, ensure a UserProfile exists and
+    build the cross-conversation user memory context.
 
-    Returns (conversation, ai_message, ai_response, extracted_facts).
+    Returns ``(conversation, user_context)``.
     """
     if conversation_id:
         try:
             conversation = Conversation.objects.get(id=conversation_id, user_id=user_id)
         except Conversation.DoesNotExist:
-            raise ValueError(f"Conversation {conversation_id} not found for this user.")
+            raise ConversationNotFound(
+                f"Conversation {conversation_id} not found for this user."
+            )
     else:
         conversation = Conversation.objects.create(
             user_id=user_id,
             title=auto_generate_title(message),
         )
 
-    # 1. Record user message
-    user_msg_obj = ChatMessage.objects.create(
+    # Record user message
+    ChatMessage.objects.create(
         conversation=conversation,
         role="user",
         content=message,
@@ -69,35 +70,61 @@ def process_chat_message(
     get_or_create_user_profile(user_id)
 
     # Build cross-conversation user memory context (no regex parsing).
-    # This is injected into the system prompt so the assistant remembers
-    # the logged-in user across all of their conversations.
     user_context = build_user_context(user_id)
     logger.info(
         "User context for user %s: %s",
         user_id,
         user_context if user_context else "(none - no facts saved yet)",
     )
+    return conversation, user_context
 
-    # 2. Execute turn in LangGraph (memory checkpointed to PostgreSQL)
-    logger.info("Executing LangGraph turn for conversation %s, user %s", conversation.id, user_id)
-    ai_response = execute_turn(
-        thread_id=str(conversation.id),
-        message=message,
-        user_context=user_context,
-    )
 
-    # 3. Record assistant message
+def finish_turn(
+    conversation: Conversation,
+    user_id: str,
+    message: str,
+    ai_response: str,
+    usage: Optional[dict] = None,
+) -> Tuple[ChatMessage, dict]:
+    """Step 3 (shared): persist the assistant message, touch the conversation,
+    and conditionally extract facts.
+
+    Fact extraction runs only when the message is at least 40 characters and
+    contains a first-person word; otherwise it is skipped (and logged).
+
+    Returns ``(ai_message_obj, extracted_facts)``.
+    """
     ai_msg_obj = ChatMessage.objects.create(
         conversation=conversation,
         role="assistant",
         content=ai_response,
+        model=(usage or {}).get("model", "") or "",
+        prompt_tokens=(usage or {}).get("prompt_tokens"),
+        completion_tokens=(usage or {}).get("completion_tokens"),
+        latency_ms=(usage or {}).get("latency_ms"),
     )
 
     # Touch conversation updated_at
     conversation.save(update_fields=["updated_at"])
 
-    # 6. Auto-extract sales-relevant facts from the user message (no regex)
-    #    and merge them into the cross-conversation user profile.
+    extracted_facts = _maybe_extract_facts(user_id, message)
+    return ai_msg_obj, extracted_facts
+
+
+def _maybe_extract_facts(user_id: str, message: str) -> dict:
+    """Run the LLM fact extractor only for substantial first-person messages."""
+    text = (message or "").strip()
+    lowered = text.lower()
+    has_first_person = any(word in lowered for word in _FirstPersonWords)
+    if len(text) < _FACT_MIN_LEN or not has_first_person:
+        logger.info(
+            "Skipping fact extraction for user %s (len=%d, first_person=%s)",
+            user_id,
+            len(text),
+            has_first_person,
+        )
+        return {}
+
     extracted_facts = extract_user_facts(message)
     logger.info(
         "Extracted facts for user %s from message: %s",
@@ -106,7 +133,67 @@ def process_chat_message(
     )
     if extracted_facts:
         remember_user_info(user_id, facts=extracted_facts)
+    return extracted_facts
 
+
+def run_turn(
+    conversation: Conversation,
+    message: str,
+    user_context: str,
+    user_id: str,
+) -> Tuple[str, dict]:
+    """Step 2 (non-streaming): execute the graph and return (text, usage)."""
+    usage: dict = {}
+    logger.info(
+        "Executing LangGraph turn for conversation %s, user %s",
+        conversation.id,
+        user_id,
+    )
+    ai_response = execute_turn(
+        thread_id=str(conversation.id),
+        message=message,
+        user_context=user_context,
+        user_id=user_id,
+        response_usage=usage,
+    )
+    return ai_response, usage
+
+
+def stream_turn_events(
+    conversation: Conversation,
+    message: str,
+    user_context: str,
+    user_id: str,
+    response_usage: dict = None,
+):
+    """Step 2 (streaming): yield (kind, payload) events from stream_turn."""
+    return stream_turn(
+        thread_id=str(conversation.id),
+        message=message,
+        user_context=user_context,
+        user_id=user_id,
+        response_usage=response_usage,
+    )
+
+
+def process_chat_message(
+    user_id: str,
+    message: str,
+    conversation_id: Optional[str] = None,
+) -> Tuple[Conversation, ChatMessage, str, dict]:
+    """
+    Processes a user message for a conversation (non-streaming):
+    1. prepare_turn — load/create conversation, save the user message, build memory.
+    2. run_turn — execute the LangGraph turn.
+    3. finish_turn — save the assistant message, conditionally extract facts.
+
+    Returns (conversation, ai_message, ai_response, extracted_facts).
+    """
+    conversation, user_context = prepare_turn(user_id, message, conversation_id)
+    ai_response, usage = run_turn(conversation, message, user_context, user_id)
+    ai_msg_obj, extracted_facts = finish_turn(
+        conversation, user_id, message, ai_response, usage
+    )
     return conversation, ai_msg_obj, ai_response, extracted_facts
 
 
