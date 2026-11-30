@@ -1,0 +1,348 @@
+
+/* CSV Import Dialog */
+
+.import-leads-dialog {
+  width: min(580px, calc(100vw - 32px));
+  max-height: 90vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.import-leads-description {
+  margin: 0 0 20px;
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* CSV Upload Area */
+
+.import-leads-upload {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 30px 20px;
+  background: #f8fafc;
+  border: 2px dashed #cbd5e1;
+  border-radius: 12px;
+  text-align: center;
+  transition: border-color 0.2s ease,
+              background 0.2s ease;
+}
+
+.import-leads-upload:hover,
+.import-leads-upload:focus-within {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.import-leads-upload svg {
+  color: #2563eb;
+}
+
+.import-leads-upload label {
+  color: #0f172a;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.import-leads-upload p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+/* File Input */
+
+.import-leads-upload input[type='file'] {
+  width: 100%;
+  max-width: 320px;
+  color: #475569;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.import-leads-upload input::file-selector-button {
+  padding: 9px 14px;
+  margin-right: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #334155;
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.import-leads-upload input::file-selector-button:hover {
+  background: #e2e8f0;
+}
+
+.import-leads-upload input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Selected File */
+
+.import-leads-selected-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  background: #ffffff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+}
+
+.import-leads-selected-file strong {
+  min-width: 0;
+  color: #1e40af;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.import-leads-selected-file span {
+  color: #64748b;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Sample CSV Download */
+
+.import-leads-sample {
+  display: inline-flex;
+  align-items: center;
+  margin: 16px 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.import-leads-sample:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.import-leads-sample:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* CSV Format Instructions */
+
+.import-leads-instructions {
+  padding: 16px;
+  margin-bottom: 20px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.import-leads-instructions h3 {
+  margin: 0 0 12px;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.import-leads-instructions code {
+  display: block;
+  padding: 10px;
+  background: #e2e8f0;
+  border-radius: 6px;
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.import-leads-instructions ul {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+/* Error State */
+
+.import-leads-error {
+  margin: 16px 0;
+}
+
+/* Import Results */
+
+.import-leads-results {
+  margin: 20px 0;
+}
+
+.import-leads-results h3 {
+  margin: 0 0 16px;
+  color: #0f172a;
+  font-size: 18px;
+}
+
+.import-leads-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.import-leads-summary > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 18px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  text-align: center;
+}
+
+.import-leads-summary strong {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.import-leads-summary span {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Created Leads */
+
+.import-result-created {
+  background: #f0fdf4;
+  border-color: #bbf7d0 !important;
+  color: #15803d;
+}
+
+/* Skipped Leads */
+
+.import-result-skipped {
+  background: #fffbeb;
+  border-color: #fde68a !important;
+  color: #b45309;
+}
+
+/* Reported Errors */
+
+.import-result-errors {
+  background: #fef2f2;
+  border-color: #fecaca !important;
+  color: #dc2626;
+}
+
+/* Row-Level Validation Errors */
+
+.import-leads-row-errors {
+  margin-top: 20px;
+  padding: 16px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+}
+
+.import-leads-row-errors h4 {
+  margin: 0 0 12px;
+  color: #b91c1c;
+  font-size: 14px;
+}
+
+.import-leads-row-errors ul {
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.import-leads-row-errors li {
+  margin-bottom: 8px;
+  color: #991b1b;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.import-leads-row-errors li:last-child {
+  margin-bottom: 0;
+}
+
+/* Dialog Footer */
+
+.import-leads-dialog .lead-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+
+.import-leads-dialog button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Keyboard Accessibility */
+
+.import-leads-dialog button:focus-visible,
+.import-leads-dialog input:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+
+/* Responsive Layout */
+
+@media (max-width: 600px) {
+  .import-leads-dialog {
+    width: calc(100vw - 24px);
+    max-height: 92vh;
+  }
+
+  .import-leads-upload {
+    padding: 24px 14px;
+  }
+
+  .import-leads-summary {
+    gap: 8px;
+  }
+
+  .import-leads-summary strong {
+    font-size: 22px;
+  }
+
+  .import-leads-instructions {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 400px) {
+  .import-leads-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .import-leads-dialog .lead-dialog-actions {
+    flex-direction: column-reverse;
+  }
+
+  .import-leads-dialog .lead-dialog-actions button {
+    width: 100%;
+  }
+}
