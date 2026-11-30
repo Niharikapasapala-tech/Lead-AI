@@ -36,6 +36,14 @@ function ChatPage() {
   const conversationRef = useRef(null)
   const inputRef = useRef(null)
   const fileInputRef = useRef(null)
+  const streamTimerRef = useRef(null)
+
+  // Clear any in-flight streaming reveal timer on unmount
+  useEffect(() => {
+    return () => {
+      if (streamTimerRef.current) clearTimeout(streamTimerRef.current)
+    }
+  }, [])
 
   // Scroll conversation to bottom whenever messages or sending state changes
   useEffect(() => {
@@ -178,11 +186,24 @@ function ChatPage() {
       { id: aiMsgId, sender: 'ai', text: '', streaming: true },
     ])
 
-    const updateAiText = (updater) => {
-      setMessages((prev) =>
-        prev.map((m) => (m.id === aiMsgId ? { ...m, ...updater } : m))
-      )
+    // Progressive reveal: accumulate the full target text as tokens arrive, but
+    // paint it in small slices on a timer. This guarantees a visible token-by-token
+    // stream even when the network/provider delivers the answer in large chunks
+    // (which React would otherwise batch into a single render).
+    let target = ''
+    let shown = 0
+    const reveal = () => {
+      if (shown < target.length) {
+        shown = Math.min(target.length, shown + 6)
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === aiMsgId ? { ...m, text: target.slice(0, shown) } : m
+          )
+        )
+      }
+      streamTimerRef.current = setTimeout(reveal, 16)
     }
+    streamTimerRef.current = setTimeout(reveal, 16)
 
     try {
       const { meta } = await streamChatMessage({
@@ -190,11 +211,7 @@ function ChatPage() {
         conversationId: activeId,
         attachment: attach,
         onToken: (chunk) => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === aiMsgId ? { ...m, text: m.text + chunk } : m
-            )
-          )
+          target += chunk
         },
         onMeta: (data) => {
           if (!activeId && data?.conversation_id) {
@@ -212,13 +229,19 @@ function ChatPage() {
         },
       })
 
-      updateAiText({ streaming: false })
+      // Paint any remaining text and clear the streaming flag.
+      if (streamTimerRef.current) clearTimeout(streamTimerRef.current)
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === aiMsgId ? { ...m, text: target, streaming: false } : m
+        )
+      )
 
       if (!meta?.conversation_id && !activeId) {
         fetchConversationsList()
       }
     } catch (err) {
-      updateAiText({ streaming: false })
+      if (streamTimerRef.current) clearTimeout(streamTimerRef.current)
       setMessages((prev) => prev.filter((m) => m.id !== aiMsgId || m.text))
       const errMsg =
         err?.response?.data?.message ||
@@ -226,6 +249,10 @@ function ChatPage() {
         'Unable to generate AI response. Please try again.'
       setError(errMsg)
     } finally {
+      if (streamTimerRef.current) {
+        clearTimeout(streamTimerRef.current)
+        streamTimerRef.current = null
+      }
       setSending(false)
       inputRef.current?.focus()
     }
@@ -332,12 +359,16 @@ function ChatPage() {
                 </div>
               </div>
             ) : (
-              messages.map((message) => (
-                <ChatMessage key={message.id} message={message} />
-              ))
+              messages
+                .filter((m) => !(m.streaming && !m.text))
+                .map((message) => (
+                  <ChatMessage key={message.id} message={message} />
+                ))
             )}
 
-            {sending && <AiTypingIndicator text="Thinking with memory..." />}
+            {sending && !messages.some((m) => m.streaming && m.text) && (
+              <AiTypingIndicator text="Thinking with memory..." />
+            )}
           </div>
 
           {/* Message composer */}
