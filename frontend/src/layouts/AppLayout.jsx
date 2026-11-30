@@ -30,6 +30,10 @@ const STATUS_LABEL = {
 }
 
 function crumbsFor(pathname) {
+  if (/^\/app\/leads\/[^/]+$/.test(pathname)) {
+    return ['Lead AI', 'Leads', 'Lead Details']
+  }
+
   const match = NAV_ITEMS.find((item) => item.to === pathname)
 
   if (!match || match.to === '/app') {

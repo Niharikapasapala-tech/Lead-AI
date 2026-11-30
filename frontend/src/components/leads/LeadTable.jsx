@@ -1,4 +1,6 @@
 
+import { useNavigate } from 'react-router-dom'
+
 function dateLabel(value) {
   if (!value) return 'Not scheduled'
 
@@ -14,12 +16,17 @@ function dateLabel(value) {
 
 export default function LeadTable({
   leads,
-  onView,
   onEdit,
   onDelete,
   onComplete,
   onValidate,
 }) {
+  const navigate = useNavigate()
+
+  const openLeadDetails = (lead) => {
+    navigate(`/app/leads/${encodeURIComponent(lead.id)}`)
+  }
+
   if (!leads.length) {
     return (
       <div className="leads-empty">
@@ -51,15 +58,19 @@ export default function LeadTable({
                 <button
                   className="lead-name"
                   type="button"
-                  onClick={() => onView(lead)}
+                  onClick={() => openLeadDetails(lead)}
                 >
                   {lead.name}
                 </button>
 
-                <span className="lead-subtext">{lead.email}</span>
+                <span className="lead-subtext">
+                  {lead.email}
+                </span>
 
                 {lead.phone && (
-                  <span className="lead-subtext">{lead.phone}</span>
+                  <span className="lead-subtext">
+                    {lead.phone}
+                  </span>
                 )}
               </td>
 
@@ -84,7 +95,9 @@ export default function LeadTable({
 
                 {lead.followUpAt &&
                   (lead.followUpDone ? (
-                    <span className="lead-completed">Completed</span>
+                    <span className="lead-completed">
+                      Completed
+                    </span>
                   ) : (
                     <button
                       className="lead-inline-action"
@@ -100,7 +113,7 @@ export default function LeadTable({
                 <div className="lead-actions">
                   <button
                     type="button"
-                    onClick={() => onView(lead)}
+                    onClick={() => openLeadDetails(lead)}
                   >
                     View
                   </button>
