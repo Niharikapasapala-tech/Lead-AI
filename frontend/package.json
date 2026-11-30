@@ -13,9 +13,6 @@
     "@clerk/clerk-js": "^6.48.0",
     "@clerk/react": "^6.19.7",
     "@supabase/supabase-js": "^2.119.0",
-
-    "@clerk/react": "^6.18.9",
-
     "axios": "^1.21.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
