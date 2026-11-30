@@ -1,4 +1,5 @@
 
+import re
 from datetime import date
 
 from rest_framework.exceptions import NotFound, ValidationError
@@ -65,9 +66,14 @@ def next_lead_code():
     Generate the next lead ID using the team's ID generator.
     """
 
-    existing_ids = list(
-        Lead.objects.values_list("lead_code", flat=True)
-    )
+    # The team's generator expects LEAD-<number>. Codes in any other format
+    # (for example LEAD-3B005206 from old/seed data) would crash it with a
+    # ValueError, so only numeric codes are passed in.
+    existing_ids = [
+        code
+        for code in Lead.objects.values_list("lead_code", flat=True)
+        if re.fullmatch(r"LEAD-\d+", code or "")
+    ]
 
     return task_loader.lead_id_generator.next_lead_id(existing_ids)
 

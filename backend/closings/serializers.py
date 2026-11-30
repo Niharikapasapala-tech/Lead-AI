@@ -72,6 +72,17 @@ class LeadClosingSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+
+    def validate_lead_id(self, lead):
+        # A user may only create/move a closing for a lead they own.
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user is not None and lead.owner.clerk_id != user.id:
+            raise serializers.ValidationError(
+                "Object with lead_code=%s does not exist." % lead.lead_code
+            )
+        return lead
+
     def validate_billing_amount(self, value):
         if value is not None and value < 0:
             raise serializers.ValidationError(
