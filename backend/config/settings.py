@@ -31,9 +31,10 @@ if not SECRET_KEY:
     else:
         raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set when DJANGO_DEBUG is off.")
 
+_default_allowed_hosts = "localhost,127.0.0.1,testserver" if DEBUG else ""
 ALLOWED_HOSTS = [
     host.strip()
-    for host in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1" if DEBUG else "").split(",")
+    for host in (os.getenv("DJANGO_ALLOWED_HOSTS") or _default_allowed_hosts).split(",")
     if host.strip()
 ]
 
@@ -54,9 +55,15 @@ CLERK_AUTHORIZED_PARTIES = [
     if origin.strip()
 ]
 
+# CORS Configuration
+_default_cors_origins = (
+    "http://127.0.0.1:5173,http://localhost:5173,"
+    "http://localhost:5174,http://localhost:3000"
+    if DEBUG else ""
+)
 CORS_ALLOWED_ORIGINS = [
     origin.strip()
-    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:5173").split(",")
+    for origin in (os.getenv("CORS_ALLOWED_ORIGINS") or _default_cors_origins).split(",")
     if origin.strip()
 ]
 CORS_ALLOW_CREDENTIALS = True
