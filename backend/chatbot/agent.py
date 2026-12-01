@@ -1,4 +1,5 @@
 import logging
+import re
 from urllib.parse import quote_plus
 
 from django.conf import settings
@@ -70,6 +71,43 @@ SAFETY & GUARDRAILS:
 - Do not facilitate illegal activities, spamming, harassment, or unauthorized access.
 - Refuse unsafe requests and steer the conversation back to sales and lead management.
 """.strip()
+
+
+OUT_OF_SCOPE_REPLY = (
+    "I'm Lead Pilot AI, focused on your sales leads and outreach. I can't help with "
+    "that, but I can analyze your pipeline, score leads, or draft a follow-up email. "
+    "What would you like to work on?"
+)
+
+# Fast-path vocabulary: if the message clearly mentions sales/lead/CRM topics we
+# skip the (slower, quota-limited) LLM classification and treat it as in scope.
+_IN_SCOPE_KEYWORDS = re.compile(
+    r"\b("
+    r"lead|leads|leadpilot|crm|sales|sale|pipeline|outreach|prospect|prospecting|"
+    r"customer|client|deal|deals|opportunity|opportunities|account|accounts|"
+    r"contact|contacts|quotation|quote|quotes|proposal|proposals|email|emails|"
+    r"follow[\s-]?up|follow[\s-]?ups|cold[\s-]?call|call|meeting|demo|"
+    r"bant|meddic|qualif\w*|conversion|convert|campaign|stage|stages|"
+    r"close|closing|negotiat\w*|objection|objections|pitch|leadscore|score|"
+    r"priority|prioritize|reminder|task|tasks|note|notes|company|industry|"
+    r"outreach tone|target audience|pain point\w*"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def classify_in_scope(message: str) -> bool:
+    """Return True if ``message`` is about sales/leads/CRM/outreach.
+
+    Deterministic, LLM-free guardrail so off-topic or prompt-injection prompts
+    are reliably refused (the free chat model is too unreliable to self-enforce
+    scope). A message is in scope only when it mentions sales/lead vocabulary;
+    everything else is treated as out of scope.
+    """
+    text = (message or "").strip()
+    if not text:
+        return True
+    return _IN_SCOPE_KEYWORDS.search(text) is not None
 
 
 def get_postgres_conn_string() -> str:
@@ -324,6 +362,14 @@ def execute_turn(
     import time
 
     model_name = getattr(settings, "OPENROUTER_MODEL", "") or ""
+    # Guardrail: refuse off-topic / injection prompts before any generation.
+    if not classify_in_scope(message):
+        if response_usage is not None:
+            response_usage["model"] = model_name
+            response_usage["prompt_tokens"] = None
+            response_usage["completion_tokens"] = None
+            response_usage["latency_ms"] = 0
+        return OUT_OF_SCOPE_REPLY
     # RAG: (re)index the user's leads so retrieval reflects the latest data.
     ensure_user_indexed(user_id)
     saver = get_saver()
@@ -383,6 +429,16 @@ def stream_turn(
     import time
 
     model_name = getattr(settings, "OPENROUTER_MODEL", "") or ""
+    # Guardrail: refuse off-topic / injection prompts before any generation.
+    if not classify_in_scope(message):
+        if response_usage is not None:
+            response_usage["model"] = model_name
+            response_usage["prompt_tokens"] = None
+            response_usage["completion_tokens"] = None
+            response_usage["latency_ms"] = 0
+        yield ("token", OUT_OF_SCOPE_REPLY)
+        yield ("done", OUT_OF_SCOPE_REPLY)
+        return
     # RAG: (re)index the user's leads so retrieval reflects the latest data.
     ensure_user_indexed(user_id)
     graph = create_lead_pilot_graph(
