@@ -96,6 +96,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'config.middleware.RetryOnTransientConnectionErrorMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
@@ -143,8 +144,9 @@ GROQ_BASE_URL = os.getenv("GROQ_BASE_URL") or "https://api.groq.com/openai/v1"
 
 # Max connections the chatbot's Postgres pool may open. Keep small: the
 # Supabase pooler (session mode) caps total clients (~15) and the dev
-# autoreloader runs two processes, each with its own pool.
-CHATBOT_POOL_MAX_SIZE = int(os.getenv("CHATBOT_POOL_MAX_SIZE", "2"))
+# autoreloader runs two processes, each with its own pool. Use 1 so the pool
+# holds at most one connection per process (the checkpointer reuses it).
+CHATBOT_POOL_MAX_SIZE = int(os.getenv("CHATBOT_POOL_MAX_SIZE", "1"))
 
 # RAG (Qdrant vector database) configuration.
 QDRANT_URL = os.getenv("QDRANT_URL")
@@ -199,8 +201,10 @@ else:
             # Close Django's connection after each request. The Supabase
             # pooler runs in session mode with a small pool_size (~15), and the
             # dev autoreloader runs two processes, so keeping connections alive
-            # (CONN_MAX_AGE > 0) quickly exhausts the pool.
+            # (CONN_MAX_AGE > 0) quickly exhausts the pool. Health checks let
+            # Django transparently recycle a connection the pooler has dropped.
             "CONN_MAX_AGE": 0,
+            "CONN_HEALTH_CHECKS": True,
             "OPTIONS": {
                 "sslmode": _db_env("SSLMODE", "require"),
             },
