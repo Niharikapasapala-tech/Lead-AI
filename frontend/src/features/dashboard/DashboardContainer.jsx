@@ -1,9 +1,17 @@
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 
 import { useAuth } from '../../auth/auth-context.js'
-import { listLeads } from '../../api/leadsService.js'
+import { toApiError } from '../../api/apiErrors.js'
+import {
+  LEADS_CHANGED_EVENT,
+  getLeadStats,
+  listLeads,
+} from '../../api/leadsService.js'
+
+import LeadStatsCards from '../../components/LeadStatsCards.jsx'
+import ErrorBoundary from '../../shared/ErrorBoundary.jsx'
 
 import ProfileContainer from './ProfileContainer.jsx'
 import Dashboard from './Dashboard.jsx'
@@ -59,14 +67,41 @@ function DashboardContainer() {
     }
   }, [])
 
-  // Dashboard statistics
-  const stats = useMemo(() => ({
-    total: leads.length,
-    hot: leads.filter((lead) => lead.status === 'Hot').length,
-    converted: leads.filter(
-      (lead) => lead.status === 'Converted'
-    ).length,
-  }), [leads])
+  // Dashboard statistics come from GET /leads/stats/ (all leads, not page 1).
+  const [stats, setStats] = useState(null)
+  const [statsLoading, setStatsLoading] = useState(true)
+  const [statsError, setStatsError] = useState('')
+
+  const fetchStats = useCallback(async () => {
+    try {
+      setStats(await getLeadStats())
+      setStatsError('')
+    } catch (error) {
+      setStatsError(toApiError(error).message)
+    } finally {
+      setStatsLoading(false)
+    }
+  }, [])
+
+  // Used by Retry and the leads:changed event (not called inside an effect).
+  const loadStats = useCallback(() => {
+    setStatsLoading(true)
+    setStatsError('')
+
+    return fetchStats()
+  }, [fetchStats])
+
+  useEffect(() => {
+    fetchStats()
+  }, [fetchStats])
+
+  // Reload the numbers after a lead is created, edited, deleted, its status
+  // changes or a CSV import finishes (see notifyLeadsChanged).
+  useEffect(() => {
+    window.addEventListener(LEADS_CHANGED_EVENT, loadStats)
+
+    return () => window.removeEventListener(LEADS_CHANGED_EVENT, loadStats)
+  }, [loadStats])
 
   useEffect(() => {
     setPage(1)
@@ -156,6 +191,15 @@ function DashboardContainer() {
 
       <ProfileContainer />
 
+      <ErrorBoundary name="Lead stats">
+        <LeadStatsCards
+          stats={stats}
+          loading={statsLoading}
+          error={statsError}
+          onRetry={loadStats}
+        />
+      </ErrorBoundary>
+
       {loading && <p>Loading leads...</p>}
 
       {loadError && (
@@ -167,7 +211,7 @@ function DashboardContainer() {
       {!loading && !loadError && (
         <Dashboard
           api={api}
-          stats={stats}
+          leadCount={leads.length}
           searchQuery={searchQuery}
           activeFilter={activeFilter}
           sortBy={sortBy}

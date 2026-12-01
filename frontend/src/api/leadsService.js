@@ -1,6 +1,16 @@
 
 import api from './apiClient'
 
+// Fired after any successful lead change (create, update, delete, status,
+// CSV import) so screens such as the dashboard can reload their numbers.
+export const LEADS_CHANGED_EVENT = 'leads:changed'
+
+export function notifyLeadsChanged() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(LEADS_CHANGED_EVENT))
+  }
+}
+
 // Convert frontend lead fields into Django API fields.
 function mapToBackend(lead = {}) {
   const data = {}
@@ -187,6 +197,8 @@ export async function createLead(leadData) {
 
   const response = await api.post('/leads/', payload)
 
+  notifyLeadsChanged()
+
   return mapFromBackend(response.data)
 }
 
@@ -203,6 +215,8 @@ export async function updateLead(id, updates) {
     payload
   )
 
+  notifyLeadsChanged()
+
   return mapFromBackend(response.data)
 }
 
@@ -213,6 +227,8 @@ export async function deleteLead(id) {
   }
 
   await api.delete(`/leads/${id}/`)
+
+  notifyLeadsChanged()
 
   return true
 }
@@ -228,5 +244,15 @@ export async function changeLeadStatus(id, status) {
 
   const response = await api.post(`/leads/${id}/status/`, { status })
 
+  notifyLeadsChanged()
+
   return mapFromBackend(response.data)
+}
+
+// Dashboard numbers: GET /leads/stats/ (returned as is).
+// { total, hot, warm, cold, converted, conversion_rate, by_source }
+export async function getLeadStats() {
+  const response = await api.get('/leads/stats/')
+
+  return response.data
 }
