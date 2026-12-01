@@ -1,6 +1,9 @@
 import logging
 from typing import Optional, Tuple
 
+from django.conf import settings
+from django.utils import timezone
+
 from .models import Conversation, ChatMessage, UserProfile
 from .agent import execute_turn, extract_user_facts, stream_turn
 
@@ -12,6 +15,28 @@ _FACT_MIN_LEN = 40
 
 class ConversationNotFound(Exception):
     """Raised when a conversation is missing or owned by another user."""
+
+
+class DailyQuotaExceeded(Exception):
+    """Raised when the user exceeds their daily AI message limit."""
+
+
+def enforce_daily_quota(user_id: str) -> None:
+    """
+    Count today's assistant messages for the user and raise DailyQuotaExceeded
+    if the limit is reached.
+    """
+    limit = getattr(settings, "CHATBOT_DAILY_AI_LIMIT", 100)
+    today = timezone.now().date()
+    count = ChatMessage.objects.filter(
+        conversation__user_id=user_id,
+        role="assistant",
+        created_at__date=today,
+    ).count()
+    if count >= limit:
+        raise DailyQuotaExceeded(
+            f"Daily AI message limit ({limit}) exceeded. Try again tomorrow."
+        )
 
 
 def auto_generate_title(text: str, max_words: int = 6) -> str:
@@ -285,3 +310,58 @@ def remember_user_info(
         profile.save()
         logger.info("UserProfile saved for user %s", user_id)
     return profile
+
+
+def delete_conversation(conversation: Conversation) -> None:
+    """
+    Delete a conversation and its associated LangGraph checkpoint data.
+    
+    This cascades to ChatMessage rows via FK and also attempts to clean up
+    the LangGraph checkpointer rows for the thread_id (conversation.id).
+    """
+    thread_id = str(conversation.id)
+    # First, try to delete checkpointer state via PostgresSaver API
+    try:
+        from .agent import get_saver
+        saver = get_saver()
+        if hasattr(saver, "delete_thread"):
+            saver.delete_thread(thread_id)
+            logger.info("Deleted LangGraph checkpoint for thread %s", thread_id)
+        else:
+            # Fallback: raw SQL against LangGraph checkpoint tables
+            _delete_checkpoint_rows_raw(thread_id)
+    except Exception as e:
+        # Log but don't fail the conversation deletion
+        logger.warning("Failed to delete checkpointer state for thread %s: %s", thread_id, e)
+    
+    # Delete the conversation (cascades to ChatMessage)
+    conversation.delete()
+    logger.info("Deleted conversation %s and cascaded messages", thread_id)
+
+
+def _delete_checkpoint_rows_raw(thread_id: str) -> None:
+    """
+    Raw SQL fallback to delete LangGraph checkpoint rows for a thread.
+    Tries common table names used by langgraph-checkpoint-postgres.
+    """
+    from django.db import connection
+    
+    # Common table names for langgraph checkpoints
+    tables = [
+        "langgraph_checkpoints",
+        "langgraph_checkpoint_writes",
+        "langgraph_checkpoint_blobs",
+    ]
+    
+    with connection.cursor() as cursor:
+        for table in tables:
+            try:
+                cursor.execute(
+                    f'DELETE FROM "{table}" WHERE thread_id = %s',
+                    [thread_id],
+                )
+                if cursor.rowcount:
+                    logger.info("Deleted %d rows from %s for thread %s", cursor.rowcount, table, thread_id)
+            except Exception:
+                # Table might not exist; continue to next
+                pass

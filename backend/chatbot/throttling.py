@@ -7,7 +7,7 @@ class AIChatThrottle(UserRateThrottle):
     the OpenRouter budget / hit provider limits. Keyed by Clerk user id
     (ClerkUser.pk returns request.user.id).
     """
-    rate = "30/minute"
+    rate = "20/minute"
 
 
 class ConversationThrottle(UserRateThrottle):

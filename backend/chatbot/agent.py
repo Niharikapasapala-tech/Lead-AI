@@ -142,13 +142,15 @@ def _build_chat_model(model: str) -> ChatOpenAI:
     if not api_key:
         raise ValueError("OPENROUTER_API_KEY is not configured in Django settings.")
 
+    timeout = getattr(settings, "CHATBOT_TIMEOUT", 30)
+
     return ChatOpenAI(
         base_url=base_url,
         api_key=api_key,
         model=model,
         temperature=0.7,
         max_tokens=1500,
-        timeout=30,
+        timeout=timeout,
         max_retries=1,
         default_headers={
             "HTTP-Referer": "http://localhost:5173",
@@ -195,7 +197,7 @@ def get_fallback_llms() -> list:
                 model=getattr(settings, "GROQ_MODEL", None) or "openai/gpt-oss-20b",
                 temperature=0.7,
                 max_tokens=1500,
-                timeout=30,
+                timeout=getattr(settings, "CHATBOT_TIMEOUT", 30),
                 max_retries=1,
             )
         )
@@ -325,6 +327,9 @@ def create_lead_pilot_graph(
             rag_context = build_rag_context(user_id, query)
             if rag_context:
                 messages.insert(insert_at, SystemMessage(content=rag_context))
+        # Trim history to limit tokens sent to the model (stored history unchanged).
+        history_limit = getattr(settings, "CHATBOT_HISTORY_LIMIT", 30)
+        messages = _trim_history(messages, history_limit)
         response = llm_with_tools.invoke(messages)
         return {"messages": [response]}
 
@@ -556,3 +561,36 @@ JSON:
         return safe
     except Exception:
         return {}
+
+
+def _trim_history(messages, limit: int):
+    """
+    Trim the message list to keep only the system message, user memory,
+    RAG context, and the last `limit` state messages (human/ai/tool).
+    
+    The first message is always the system prompt. We preserve it plus any
+    system messages that follow (user memory, RAG), then take the last `limit`
+    messages from the remaining conversation history.
+    """
+    if not messages:
+        return messages
+    
+    # Always keep the first message (system prompt)
+    system_msg = messages[0]
+    
+    # Find the index after system + any immediate system messages (memory, RAG)
+    insert_at = 1
+    while insert_at < len(messages) and getattr(messages[insert_at], "type", "") == "system":
+        insert_at += 1
+    
+    # Preserve system + memory + RAG messages
+    preserved = messages[:insert_at]
+    
+    # The rest are conversation history (human, ai, tool messages)
+    history = messages[insert_at:]
+    
+    # Keep only the last `limit` messages from history
+    if len(history) > limit:
+        history = history[-limit:]
+    
+    return preserved + history

@@ -35,6 +35,9 @@ from .services import (
     finish_turn,
     stream_turn_events,
     ConversationNotFound,
+    DailyQuotaExceeded,
+    enforce_daily_quota,
+    delete_conversation,
 )
 from .throttling import AIChatThrottle, ConversationThrottle
 
@@ -178,7 +181,7 @@ class ConversationDetailView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        conversation.delete()
+        delete_conversation(conversation)
         return Response({
             "success": True,
             "message": "Conversation deleted successfully",
@@ -205,6 +208,14 @@ class ChatAPIView(APIView):
         conversation_id = serializer.validated_data.get("conversation_id")
         attachment_name = serializer.validated_data.get("attachment_name", "")
         attachment_text = serializer.validated_data.get("attachment_text", "")
+
+        try:
+            enforce_daily_quota(user_id)
+        except DailyQuotaExceeded as err:
+            return Response(
+                {"success": False, "message": str(err)},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
 
         try:
             conversation, ai_msg, ai_response, extracted_facts = process_chat_message(
@@ -288,6 +299,14 @@ class ChatStreamAPIView(APIView):
         conversation_id = serializer.validated_data.get("conversation_id")
         attachment_name = serializer.validated_data.get("attachment_name", "")
         attachment_text = serializer.validated_data.get("attachment_text", "")
+
+        try:
+            enforce_daily_quota(user_id)
+        except DailyQuotaExceeded as err:
+            return Response(
+                {"success": False, "message": str(err)},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
 
         try:
             conversation, user_context, llm_message = prepare_turn(

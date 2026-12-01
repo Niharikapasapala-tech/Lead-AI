@@ -144,9 +144,18 @@ GROQ_BASE_URL = os.getenv("GROQ_BASE_URL") or "https://api.groq.com/openai/v1"
 
 # Max connections the chatbot's Postgres pool may open. Keep small: the
 # Supabase pooler (session mode) caps total clients (~15) and the dev
-# autoreloader runs two processes, each with its own pool. Use 1 so the pool
-# holds at most one connection per process (the checkpointer reuses it).
-CHATBOT_POOL_MAX_SIZE = int(os.getenv("CHATBOT_POOL_MAX_SIZE", "1"))
+# autoreloader runs two processes, each with its own pool. Use 2 so the pool
+# holds at most two connections per process (the checkpointer reuses them).
+CHATBOT_POOL_MAX_SIZE = int(os.getenv("CHATBOT_POOL_MAX_SIZE", "2"))
+
+# Chatbot daily AI message limit per user (assistant messages counted).
+CHATBOT_DAILY_AI_LIMIT = int(os.getenv("CHATBOT_DAILY_AI_LIMIT", "100"))
+
+# Max history messages injected into the model context (stored history unchanged).
+CHATBOT_HISTORY_LIMIT = int(os.getenv("CHATBOT_HISTORY_LIMIT", "30"))
+
+# LLM request timeout in seconds.
+CHATBOT_TIMEOUT = int(os.getenv("CHATBOT_TIMEOUT", "30"))
 
 # RAG (Qdrant vector database) configuration.
 QDRANT_URL = os.getenv("QDRANT_URL")
@@ -205,6 +214,7 @@ else:
             # Django transparently recycle a connection the pooler has dropped.
             "CONN_MAX_AGE": 0,
             "CONN_HEALTH_CHECKS": True,
+            "DISABLE_SERVER_SIDE_CURSORS": True,
             "OPTIONS": {
                 "sslmode": _db_env("SSLMODE", "require"),
             },
