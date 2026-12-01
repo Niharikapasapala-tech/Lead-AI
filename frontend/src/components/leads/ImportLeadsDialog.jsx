@@ -1,5 +1,4 @@
-
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import LoadingSpinner from '../LoadingSpinner.jsx'
 import ErrorMessage from '../ErrorMessage.jsx'
 import '../LoadingSpinner.css'
@@ -15,6 +14,7 @@ const SAMPLE_CSV = [
   'Sample Lead Two,lead2@example.com,9000000002,XYZ Solutions,Referral,Bangalore,75000',
 ].join('\r\n')
 
+// Download sample CSV file
 function downloadSampleCsv() {
   const blob = new Blob([SAMPLE_CSV], {
     type: 'text/csv;charset=utf-8;',
@@ -33,6 +33,7 @@ function downloadSampleCsv() {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+// Validate selected CSV file
 function validateFile(file) {
   if (!file) {
     return 'Please select a CSV file.'
@@ -62,13 +63,20 @@ export default function ImportLeadsDialog({
 
   const [file, setFile] = useState(null)
   const [error, setError] = useState('')
+  const [errorType, setErrorType] = useState('')
   const [importing, setImporting] = useState(false)
   const [result, setResult] = useState(null)
 
+  const importLock = useRef(false)
+
+  // Handle CSV file selection
   const handleFileChange = (event) => {
+    if (importLock.current) return
+
     const selectedFile = event.target.files?.[0]
 
     setError('')
+    setErrorType('')
     setResult(null)
     setFile(null)
 
@@ -78,6 +86,7 @@ export default function ImportLeadsDialog({
 
     if (validationError) {
       setError(validationError)
+      setErrorType('validation')
       event.target.value = ''
       return
     }
@@ -85,45 +94,93 @@ export default function ImportLeadsDialog({
     setFile(selectedFile)
   }
 
-  const handleImport = async (event) => {
-    event.preventDefault()
+  // Submit CSV import request
+  const handleImport = async (event, isRetry = false) => {
+    event?.preventDefault()
 
-    if (importing || result) return
+    if (importLock.current || importing || result) {
+      return
+    }
+
+    if (errorType === 'api' && !isRetry) {
+      return
+    }
 
     const validationError = validateFile(file)
 
     if (validationError) {
       setError(validationError)
+      setErrorType('validation')
       return
     }
 
     if (typeof onImport !== 'function') {
       setError('CSV import is not connected yet.')
+      setErrorType('configuration')
       return
     }
 
+    importLock.current = true
+
     setImporting(true)
     setError('')
+    setErrorType('')
 
     try {
       const response = await onImport(file)
 
-      if (!response || typeof response !== 'object') {
+      if (
+        !response ||
+        typeof response !== 'object' ||
+        Array.isArray(response)
+      ) {
         throw new Error('Unexpected import response.')
       }
 
       setResult(response)
-    } catch (error) {
+    } catch (err) {
       setError(
-        error?.message || 'Unable to import leads. Please try again.'
+        err?.message ||
+          'Unable to import leads. Please try again.'
       )
+
+      setErrorType('api')
     } finally {
+      importLock.current = false
       setImporting(false)
     }
   }
 
+  // Retry failed import request
+  const handleRetry = () => {
+    if (
+      !file ||
+      importing ||
+      importLock.current ||
+      result ||
+      errorType !== 'api'
+    ) {
+      return
+    }
+
+    const confirmed = window.confirm(
+      'The previous import may have reached the server. ' +
+        'Retrying could create duplicate leads. ' +
+        'Do you want to continue?'
+    )
+
+    if (confirmed) {
+      handleImport(undefined, true)
+    }
+  }
+
+  // Close import dialog
   const handleClose = () => {
-    if (!importing) {
+    if (
+      !importing &&
+      !importLock.current &&
+      typeof onCancel === 'function'
+    ) {
       onCancel()
     }
   }
@@ -153,6 +210,8 @@ export default function ImportLeadsDialog({
           }
         }}
       >
+        {/* Dialog Header */}
+
         <header className="lead-dialog-header">
           <div>
             <span className="leads-kicker">
@@ -180,6 +239,8 @@ export default function ImportLeadsDialog({
 
           {!result && (
             <>
+              {/* CSV Upload Area */}
+
               <div className="import-leads-upload">
                 <svg
                   width="42"
@@ -201,7 +262,9 @@ export default function ImportLeadsDialog({
                   Choose a CSV file
                 </label>
 
-                <p>Maximum 1 MB and up to 500 data rows</p>
+                <p>
+                  Maximum 1 MB and up to 500 data rows
+                </p>
 
                 <input
                   id={inputId}
@@ -209,6 +272,7 @@ export default function ImportLeadsDialog({
                   accept=".csv,text/csv"
                   onChange={handleFileChange}
                   disabled={importing}
+                  aria-invalid={errorType === 'validation'}
                   autoFocus
                 />
 
@@ -223,6 +287,8 @@ export default function ImportLeadsDialog({
                 )}
               </div>
 
+              {/* Sample CSV Download */}
+
               <button
                 className="import-leads-sample"
                 type="button"
@@ -232,6 +298,8 @@ export default function ImportLeadsDialog({
                 Download sample CSV
               </button>
 
+              {/* CSV Format Instructions */}
+
               <div className="import-leads-instructions">
                 <h3>CSV format requirements</h3>
 
@@ -239,26 +307,74 @@ export default function ImportLeadsDialog({
 
                 <ul>
                   <li>Name is required for every lead.</li>
-                  <li>Use the provided CSV column headers.</li>
+
+                  <li>
+                    Use the provided CSV column headers.
+                  </li>
+
                   <li>Maximum file size is 1 MB.</li>
-                  <li>Maximum 500 data rows per import.</li>
-                  <li>Use valid email and phone values.</li>
+
+                  <li>
+                    Maximum 500 data rows per import.
+                  </li>
+
+                  <li>
+                    Use valid email and phone values.
+                  </li>
                 </ul>
               </div>
             </>
           )}
 
+          {/* Error Handling */}
+
           {error && (
-            <div role="alert" className="import-leads-error">
-              <ErrorMessage message={error} />
+            <div
+              role="alert"
+              className="import-leads-error"
+            >
+              {errorType === 'validation' ? (
+                <div className="import-validation-error">
+                  <strong>Invalid file</strong>
+                  <p>{error}</p>
+                </div>
+              ) : (
+                <>
+                  <div className="import-shared-error">
+                    <ErrorMessage message={error} />
+                  </div>
+
+                  {errorType === 'api' && file && (
+                    <>
+                      <p className="import-retry-notice">
+                        Check whether any leads were created
+                        before retrying the import.
+                      </p>
+
+                      <button
+                        className="import-retry-button"
+                        type="button"
+                        onClick={handleRetry}
+                        disabled={importing}
+                      >
+                        Try again
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
             </div>
           )}
+
+          {/* Loading State */}
 
           {importing && (
             <div role="status">
               <LoadingSpinner message="Importing leads..." />
             </div>
           )}
+
+          {/* Import Results */}
 
           {result && (
             <div
@@ -269,20 +385,29 @@ export default function ImportLeadsDialog({
 
               <div className="import-leads-summary">
                 <div className="import-result-created">
-                  <strong>{result.created ?? '—'}</strong>
+                  <strong>
+                    {result.created ?? '-'}
+                  </strong>
+
                   <span>Created</span>
                 </div>
 
                 <div className="import-result-skipped">
-                  <strong>{result.skipped ?? '—'}</strong>
+                  <strong>
+                    {result.skipped ?? '-'}
+                  </strong>
+
                   <span>Skipped</span>
                 </div>
 
                 <div className="import-result-errors">
                   <strong>{rowErrors.length}</strong>
+
                   <span>Reported errors</span>
                 </div>
               </div>
+
+              {/* Row-Level Errors */}
 
               {rowErrors.length > 0 && (
                 <div className="import-leads-row-errors">
@@ -297,6 +422,7 @@ export default function ImportLeadsDialog({
                             : `Error ${index + 1}`}
                           :
                         </strong>{' '}
+
                         {typeof item === 'string'
                           ? item
                           : item?.message ||
@@ -308,6 +434,8 @@ export default function ImportLeadsDialog({
               )}
             </div>
           )}
+
+          {/* Dialog Footer */}
 
           <footer className="lead-dialog-actions">
             <button
@@ -323,9 +451,15 @@ export default function ImportLeadsDialog({
               <button
                 className="btn btn-primary"
                 type="submit"
-                disabled={!file || importing}
+                disabled={
+                  !file ||
+                  importing ||
+                  errorType === 'api'
+                }
               >
-                {importing ? 'Importing...' : 'Import Leads'}
+                {importing
+                  ? 'Importing...'
+                  : 'Import Leads'}
               </button>
             )}
           </footer>
