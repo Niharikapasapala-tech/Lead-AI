@@ -19,7 +19,7 @@ from .lead_actions import (
     summarize_lead,
 )
 from .attachments import extract_text, UnsupportedAttachment
-from .models import ChatMessage, Conversation, UserProfile
+from .models import ChatMessage, Conversation
 from .serializers import (
     ChatSendMessageSerializer,
     ConversationCreateUpdateSerializer,

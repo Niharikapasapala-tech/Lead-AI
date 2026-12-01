@@ -1,6 +1,5 @@
 from django.urls import path, include
 from django.contrib import admin
-from django.urls import include, path, re_path
 from django.conf import settings
 from django.http import JsonResponse
 from drf_spectacular.views import (

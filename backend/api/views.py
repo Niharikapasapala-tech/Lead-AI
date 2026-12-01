@@ -1,5 +1,4 @@
 import logging
-import re
 from drf_spectacular.utils import OpenApiExample, extend_schema, OpenApiResponse
 from rest_framework import serializers, status
 from rest_framework.response import Response

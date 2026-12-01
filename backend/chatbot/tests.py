@@ -7,7 +7,6 @@ from .services import (
     remember_user_info,
 )
 from .agent import extract_user_facts
-from .models import UserProfile
 from .tools import build_lead_tools
 
 
