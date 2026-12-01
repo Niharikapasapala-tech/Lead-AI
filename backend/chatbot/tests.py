@@ -774,3 +774,20 @@ class RagRetrievalTests(TestCase):
 
         count = rag.index_user_leads("clerk_rag_a")
         self.assertEqual(count, 2)
+
+    def test_deleted_lead_is_purged_from_index(self):
+        from chatbot import rag
+        from leads.models import Lead
+
+        rag.index_user_leads("clerk_rag_a")
+        self.assertIn(
+            "LEAD-1002",
+            [r["lead_code"] for r in rag.retrieve_leads("clerk_rag_a", "solar quote", k=4)],
+        )
+
+        Lead.objects.filter(lead_code="LEAD-1002").delete()
+        rag.index_user_leads("clerk_rag_a")
+
+        codes = [r["lead_code"] for r in rag.retrieve_leads("clerk_rag_a", "solar quote", k=4)]
+        self.assertNotIn("LEAD-1002", codes)
+        self.assertIn("LEAD-1001", codes)

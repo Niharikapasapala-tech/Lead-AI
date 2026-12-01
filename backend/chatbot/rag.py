@@ -254,12 +254,18 @@ def index_lead(lead: Lead) -> None:
 
 
 def index_user_leads(user_id: str) -> int:
-    """(Re)index every lead owned by ``user_id``. Returns the count indexed."""
+    """(Re)index every lead owned by ``user_id``. Returns the count indexed.
+
+    Also removes stale points for leads that no longer exist in the database,
+    so deleted leads can never be retrieved and injected into a prompt.
+    """
     leads = list(Lead.objects.filter(owner__clerk_id=user_id))
-    if not leads:
-        return 0
     client = get_client()
     _ensure_collection(client)
+    current_codes = {lead.lead_code for lead in leads}
+    _delete_stale_leads(client, user_id, current_codes)
+    if not leads:
+        return 0
     points = [
         models.PointStruct(
             id=_point_id(lead.lead_code),
@@ -270,6 +276,42 @@ def index_user_leads(user_id: str) -> int:
     ]
     client.upsert(collection_name=COLLECTION, points=points)
     return len(points)
+
+
+def _delete_stale_leads(client: QdrantClient, user_id: str, current_codes: set) -> None:
+    """Delete this user's points whose ``lead_code`` is no longer in the DB."""
+    flt = models.Filter(
+        must=[
+            models.FieldCondition(
+                key="user_id", match=models.MatchValue(value=user_id)
+            )
+        ]
+    )
+    try:
+        stale_ids = []
+        offset = None
+        while True:
+            points, offset = client.scroll(
+                collection_name=COLLECTION,
+                scroll_filter=flt,
+                with_payload=True,
+                limit=256,
+                offset=offset,
+            )
+            for point in points:
+                code = (point.payload or {}).get("lead_code")
+                if code not in current_codes:
+                    stale_ids.append(point.id)
+            if offset is None:
+                break
+        if stale_ids:
+            client.delete(
+                collection_name=COLLECTION,
+                points_selector=models.PointIdsList(points=stale_ids),
+            )
+            logger.info("Removed %d stale lead point(s) for user %s", len(stale_ids), user_id)
+    except Exception as err:  # noqa: BLE001 - cleanup is best-effort
+        logger.warning("RAG stale-cleanup failed for %s: %s", user_id, err)
 
 
 def retrieve_leads(user_id: str, query: str, k: int = 4) -> list:
