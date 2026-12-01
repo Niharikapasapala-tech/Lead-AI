@@ -1,3 +1,4 @@
+
 from datetime import date, time, timedelta
 
 from django.test import TestCase
@@ -253,27 +254,26 @@ class LeadApiTests(TestCase):
             [overdue.lead_code],
         )
 
-    def test_followups_week_filter_includes_today_and_seventh_day(self):
-        due_today = self.create_lead(
+    def test_followups_upcoming_filter_includes_three_days_not_ten_days(self):
+        due_in_three_days = self.create_lead(
             lead_code="LEAD-0001",
-            follow_up_date=self.today,
-        )
-        due_on_seventh_day = self.create_lead(
-            lead_code="LEAD-0002",
-            follow_up_date=self.today + timedelta(days=7),
+            follow_up_date=self.today + timedelta(days=3),
         )
         self.create_lead(
-            lead_code="LEAD-0003",
-            follow_up_date=self.today + timedelta(days=8),
+            lead_code="LEAD-0002",
+            follow_up_date=self.today + timedelta(days=10),
         )
 
-        response = self.client.get(self.followups_url, {"due": "week"})
+        response = self.client.get(
+            self.followups_url,
+            {"due": "upcoming"},
+        )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["count"], 2)
+        self.assertEqual(response.data["count"], 1)
         self.assertEqual(
             [lead["id"] for lead in response.data["results"]],
-            [due_today.lead_code, due_on_seventh_day.lead_code],
+            [due_in_three_days.lead_code],
         )
 
     def test_invalid_followup_filter_returns_400(self):
@@ -532,9 +532,20 @@ class NextLeadCodeTests(TestCase):
     def test_ignores_non_numeric_lead_codes(self):
         from .services import next_lead_code
 
-        profile = UserProfile.objects.create(clerk_id="clerk-code", email="c@example.com")
-        Lead.objects.create(lead_code="LEAD-3B005206", owner=profile, name="Old Seed")
-        Lead.objects.create(lead_code="LEAD-0007", owner=profile, name="Numbered")
+        profile = UserProfile.objects.create(
+            clerk_id="clerk-code",
+            email="c@example.com",
+        )
+        Lead.objects.create(
+            lead_code="LEAD-3B005206",
+            owner=profile,
+            name="Old Seed",
+        )
+        Lead.objects.create(
+            lead_code="LEAD-0007",
+            owner=profile,
+            name="Numbered",
+        )
 
         self.assertEqual(next_lead_code(), "LEAD-0008")
 

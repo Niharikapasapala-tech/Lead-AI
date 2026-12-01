@@ -1,4 +1,3 @@
-
 from types import SimpleNamespace
 
 from django.test import TestCase
@@ -63,9 +62,8 @@ class ContactTests(TestCase):
 
     # 1. Create contact method
     def test_create_method_returns_201_and_lead_code(self):
-
         res = self.client.post(
-            "/api/leads/LEAD-0001/contact-methods/",
+            "/api/v1/leads/LEAD-0001/contact-methods/",
             {
                 "type": "email",
                 "value": "ravi@example.com",
@@ -78,7 +76,6 @@ class ContactTests(TestCase):
 
     # 2. List methods oldest first
     def test_list_methods_returns_only_that_leads_methods_oldest_first(self):
-
         method_a = ContactMethod.objects.create(
             lead=self.lead1,
             type="email",
@@ -98,11 +95,10 @@ class ContactTests(TestCase):
         )
 
         res = self.client.get(
-            "/api/leads/LEAD-0001/contact-methods/"
+            "/api/v1/leads/LEAD-0001/contact-methods/"
         )
 
         self.assertEqual(res.status_code, 200)
-
         self.assertEqual(
             [item["id"] for item in res.data],
             [method_a.id, method_b.id],
@@ -110,9 +106,8 @@ class ContactTests(TestCase):
 
     # 3. Invalid email
     def test_create_method_with_bad_email_returns_400(self):
-
         res = self.client.post(
-            "/api/leads/LEAD-0001/contact-methods/",
+            "/api/v1/leads/LEAD-0001/contact-methods/",
             {
                 "type": "email",
                 "value": "invalid-email",
@@ -125,7 +120,6 @@ class ContactTests(TestCase):
 
     # 4. Prefer method B
     def test_prefer_method_b_makes_method_a_false(self):
-
         method_a = ContactMethod.objects.create(
             lead=self.lead1,
             type="email",
@@ -140,7 +134,7 @@ class ContactTests(TestCase):
         )
 
         res = self.client.post(
-            f"/api/contact-methods/{method_b.id}/prefer/"
+            f"/api/v1/contact-methods/{method_b.id}/prefer/"
         )
 
         self.assertEqual(res.status_code, 200)
@@ -153,7 +147,6 @@ class ContactTests(TestCase):
 
     # 5. Delete method
     def test_delete_method_returns_204(self):
-
         method = ContactMethod.objects.create(
             lead=self.lead1,
             type="email",
@@ -161,14 +154,13 @@ class ContactTests(TestCase):
         )
 
         res = self.client.delete(
-            f"/api/contact-methods/{method.id}/"
+            f"/api/v1/contact-methods/{method.id}/"
         )
 
         self.assertEqual(res.status_code, 204)
 
     # 6. GET deleted method
     def test_get_deleted_method_returns_404(self):
-
         method = ContactMethod.objects.create(
             lead=self.lead1,
             type="email",
@@ -176,27 +168,25 @@ class ContactTests(TestCase):
         )
 
         self.client.delete(
-            f"/api/contact-methods/{method.id}/"
+            f"/api/v1/contact-methods/{method.id}/"
         )
 
         res = self.client.get(
-            f"/api/contact-methods/{method.id}/"
+            f"/api/v1/contact-methods/{method.id}/"
         )
 
         self.assertEqual(res.status_code, 404)
 
     # 7. Other user's lead
     def test_other_users_lead_returns_404(self):
-
         res = self.client.get(
-            "/api/leads/LEAD-0003/contact-methods/"
+            "/api/v1/leads/LEAD-0003/contact-methods/"
         )
 
         self.assertEqual(res.status_code, 404)
 
     # 8. Other user's method
     def test_other_users_method_returns_404(self):
-
         method = ContactMethod.objects.create(
             lead=self.other_lead,
             type="email",
@@ -204,31 +194,28 @@ class ContactTests(TestCase):
         )
 
         res = self.client.get(
-            f"/api/contact-methods/{method.id}/"
+            f"/api/v1/contact-methods/{method.id}/"
         )
 
         self.assertEqual(res.status_code, 404)
 
     # 9. Missing token
     def test_missing_token_returns_401(self):
-
         client = APIClient()
 
         res = client.get(
-            "/api/leads/LEAD-0001/contact-methods/"
+            "/api/v1/leads/LEAD-0001/contact-methods/"
         )
 
         self.assertEqual(res.status_code, 401)
 
     # 10. Progress GET
     def test_progress_get_returns_not_contacted(self):
-
         res = self.client.get(
-            "/api/leads/LEAD-0001/contact-progress/"
+            "/api/v1/leads/LEAD-0001/contact-progress/"
         )
 
         self.assertEqual(res.status_code, 200)
-
         self.assertEqual(
             res.data["contact_status"],
             "not_contacted",
@@ -236,9 +223,8 @@ class ContactTests(TestCase):
 
     # 11. Invalid progress status
     def test_progress_patch_with_wrong_status_returns_400(self):
-
         res = self.client.patch(
-            "/api/leads/LEAD-0001/contact-progress/",
+            "/api/v1/leads/LEAD-0001/contact-progress/",
             {
                 "contact_status": "wrong",
             },
@@ -249,38 +235,19 @@ class ContactTests(TestCase):
 
     # 12. Complete twice
     def test_complete_twice_does_not_change_completed_at(self):
+        url = "/api/v1/leads/LEAD-0001/contact-progress/complete/"
 
-        url = (
-            "/api/leads/LEAD-0001/"
-            "contact-progress/complete/"
-        )
-
-        first_res = self.client.post(
-            url,
-            {},
-            format="json",
-        )
-
+        first_res = self.client.post(url, {}, format="json")
         self.assertEqual(first_res.status_code, 200)
 
-        progress = ContactProgress.objects.get(
-            lead=self.lead1
-        )
-
+        progress = ContactProgress.objects.get(lead=self.lead1)
         first_completed_at = progress.completed_at
-
         self.assertIsNotNone(first_completed_at)
 
-        second_res = self.client.post(
-            url,
-            {},
-            format="json",
-        )
-
+        second_res = self.client.post(url, {}, format="json")
         self.assertEqual(second_res.status_code, 200)
 
         progress.refresh_from_db()
-
         self.assertEqual(
             progress.completed_at,
             first_completed_at,
