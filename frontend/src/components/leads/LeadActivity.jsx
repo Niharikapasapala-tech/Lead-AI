@@ -40,7 +40,7 @@ const sampleActivities = [
   },
   {
     id: 6,
-    type: 'created',
+    type: 'followup',
     title: 'Follow-up added',
     message: 'A new follow-up activity was added.',
     date: '2026-11-30T14:00:00',
@@ -77,10 +77,14 @@ function getRelativeTime(date) {
   return `${days} days ago`
 }
 
-function LeadActivity() {
+function LeadActivity({ activities = sampleActivities } = {}) {
   const [visibleCount, setVisibleCount] = useState(3)
 
-  const visibleActivities = sampleActivities.slice(0, visibleCount)
+  const sortedActivities = [...activities].sort(
+    (a, b) => new Date(b.date) - new Date(a.date)
+  )
+
+  const visibleActivities = sortedActivities.slice(0, visibleCount)
 
   function handleLoadMore() {
     setVisibleCount((previousCount) => previousCount + 3)
@@ -92,43 +96,56 @@ function LeadActivity() {
         Activity Timeline
       </h3>
 
-      <div className="lead-activity__list">
-        {visibleActivities.map((activity) => (
-          <div className="lead-activity__item" key={activity.id}>
-            <div
-              className={`lead-activity__icon lead-activity__icon--${activity.type}`}
-            >
-              {activity.type === 'created'
-                ? '+'
-                : activity.type === 'status'
-                  ? '↻'
-                  : '✎'}
-            </div>
+      {sortedActivities.length === 0 ? (
+        <div className="lead-activity__empty">
+          <p>No activities yet</p>
+          <span>
+            Activities related to this lead will appear here.
+          </span>
+        </div>
+      ) : (
+        <>
+          <div className="lead-activity__list">
+            {visibleActivities.map((activity) => (
+              <div className="lead-activity__item" key={activity.id}>
+                <div
+                  className={`lead-activity__icon lead-activity__icon--${activity.type}`}
+                >
+                  {activity.type === 'created'
+                    ? '+'
+                    : activity.type === 'status'
+                      ? '↻'
+                      : activity.type === 'followup'
+                        ? '✓'
+                        : '✎'}
+                </div>
 
-            <div className="lead-activity__content">
-              <h4>{activity.title}</h4>
+                <div className="lead-activity__content">
+                  <h4>{activity.title}</h4>
 
-              <p>{activity.message}</p>
+                  <p>{activity.message}</p>
 
-              <time
-                dateTime={activity.date}
-                title={new Date(activity.date).toLocaleString()}
-              >
-                {getRelativeTime(activity.date)}
-              </time>
-            </div>
+                  <time
+                    dateTime={activity.date}
+                    title={new Date(activity.date).toLocaleString()}
+                  >
+                    {getRelativeTime(activity.date)}
+                  </time>
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
 
-      {visibleCount < sampleActivities.length && (
-        <button
-          className="lead-activity__load-more"
-          type="button"
-          onClick={handleLoadMore}
-        >
-          Load more
-        </button>
+          {visibleCount < sortedActivities.length && (
+            <button
+              className="lead-activity__load-more"
+              type="button"
+              onClick={handleLoadMore}
+            >
+              Load more
+            </button>
+          )}
+        </>
       )}
     </section>
   )

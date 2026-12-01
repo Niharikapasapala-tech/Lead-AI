@@ -102,3 +102,20 @@
     padding: 14px;
   }
 }
+.lead-activity__empty {
+  padding: 30px 15px;
+  text-align: center;
+  color: #6b7280;
+}
+
+.lead-activity__empty p {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #374151;
+}
+
+.lead-activity__empty span {
+  font-size: 13px;
+  color: #9ca3af;
+}
