@@ -29,7 +29,7 @@ def make_assigned_to_required(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("leads", "0003_callback_transfer_fields"),
+        ("leads", "0004_leadactivity"),
     ]
 
     operations = [
