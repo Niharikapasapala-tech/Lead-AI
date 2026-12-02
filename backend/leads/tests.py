@@ -1,6 +1,7 @@
 
 from datetime import date, time, timedelta
 
+from django.template import response
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -564,11 +565,20 @@ class CallbackLeadCodeTests(TestCase):
         self.assertTrue(callback.transferred_to_closing)
 
     def test_unknown_lead_code_rejected(self):
-        response = self.client.post(
+        client = APIClient()
+        client.force_authenticate(
+            user=ClerkUser(
+                id="clerk-test-user",
+                payload={"sub": "clerk-test-user"},
+            )
+        )
+
+        response = client.post(
             "/api/v1/callbacks/",
             {"lead_id": "LEAD-9999", "callback_date": "2026-11-27"},
             format="json",
         )
+
         self.assertEqual(response.status_code, 400)
 
 
@@ -658,3 +668,20 @@ class LeadCreateAutoProfileTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         profile = UserProfile.objects.get(clerk_id="clerk-new-user")
         self.assertEqual(profile.email, "new@example.com")
+
+
+    def test_unknown_lead_code_rejected(self):
+        client = APIClient()
+        client.force_authenticate(
+            user=ClerkUser(
+                id="clerk-test-user",
+                payload={"sub": "clerk-test-user"},
+            )
+        )
+
+        response = client.post(
+            "/api/v1/callbacks/",
+            {"lead_id": "LEAD-9999", "callback_date": "2026-11-27"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)

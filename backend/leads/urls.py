@@ -5,6 +5,7 @@ from rest_framework.routers import DefaultRouter
 from .views import (
     CallbackDetailView,
     CallbackListCreateView,
+    CallbackTransferView,
     FollowUpView,
     LeadViewSet,
 )
@@ -35,4 +36,10 @@ urlpatterns = [
         CallbackDetailView.as_view(),
         name="callback-detail",
     ),
+
+    path(
+    "callbacks/<int:callback_id>/transfer/",
+    CallbackTransferView.as_view(),
+    name="callback-transfer",
+),
 ]
