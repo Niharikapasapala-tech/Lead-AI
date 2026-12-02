@@ -13,7 +13,6 @@ import LeadFilterTabs from '../../components/LeadFilterTabs.jsx'
 import LeadScoreBar from '../../components/LeadScoreBar.jsx'
 import LeadSearchBox from '../../components/LeadSearchBox.jsx'
 import LeadSortSelect from '../../components/LeadSortSelect.jsx'
-import LeadStatsCards from '../../components/LeadStatsCards.jsx'
 import LeadStatusBadge from '../../components/LeadStatusBadge.jsx'
 import LeadTags from '../../components/LeadTags.jsx'
 import Pagination from '../../components/Pagination.jsx'
@@ -25,7 +24,7 @@ import ErrorBoundary from '../../shared/ErrorBoundary.jsx'
 
 function Dashboard({
   api,
-  stats,
+  leadCount,
   searchQuery,
   activeFilter,
   sortBy,
@@ -40,19 +39,10 @@ function Dashboard({
   onPageChange,
   onRowsChange,
 }) {
-  const hasNoLeads = stats.total === 0
+  const hasNoLeads = leadCount === 0
 
   return (
     <>
-      {/* Lead statistics */}
-      <ErrorBoundary name="Lead stats">
-        <LeadStatsCards
-          total={stats.total}
-          hot={stats.hot}
-          converted={stats.converted}
-        />
-      </ErrorBoundary>
-
       <div className="dash-grid">
         {/* Leads section */}
         <section

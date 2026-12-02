@@ -1,7 +1,9 @@
 
 from datetime import timedelta
 import logging
+from unicodedata import category
 
+from django.db.migrations import serializer
 from django.db.models import Count
 from django.utils import timezone
 
@@ -14,7 +16,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-logger = logging.getLogger(__name__)
+from .activity import log_activity
+from .models import Lead, LeadActivity
+from .serializers import CallbackSerializer, LeadActivitySerializer, LeadSerializer
 
 from .models import Lead
 from .serializers import CallbackSerializer, LeadSerializer
@@ -28,6 +32,8 @@ from .services import (
     list_callbacks_for_user,
     update_callback,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # Pagination
@@ -53,6 +59,9 @@ class LeadPagination(PageNumberPagination):
             return page_size
 
         return self.page_size
+
+class ActivityPagination(PageNumberPagination):
+    page_size = 20
 
 
 # Duplicate email exception
@@ -172,28 +181,32 @@ class LeadViewSet(viewsets.ModelViewSet):
 
         score, category = score_and_category(data)
 
-        serializer.save(
+        lead = serializer.save(
             owner=owner,
             lead_code=next_lead_code(),
             score=score,
             category=category,
         )
 
-    def perform_update(self, serializer):
+        log_activity(
+            lead,
+            LeadActivity.Type.LEAD_CREATED,
+            "Lead created",
+        )
 
-        changed_fields = set(serializer.validated_data.keys())
+    def perform_update(self, serializer):
+        instance = serializer.instance
+        changed_fields = sorted(
+            field
+            for field, value in serializer.validated_data.items()
+            if getattr(instance, field) != value
+        )
 
         lead = serializer.save()
 
-        fields_to_recalculate = {
-            "email",
-            "phone",
-            "budget",
-            "source",
-        }
+        fields_to_recalculate = {"email", "phone", "budget", "source"}
 
-        if changed_fields.intersection(fields_to_recalculate):
-
+        if fields_to_recalculate.intersection(changed_fields):
             lead_data = {
                 "name": lead.name,
                 "email": lead.email,
@@ -205,16 +218,15 @@ class LeadViewSet(viewsets.ModelViewSet):
             }
 
             score, category = score_and_category(lead_data)
-
             lead.score = score
             lead.category = category
+            lead.save(update_fields=["score", "category", "updated_at"])
 
-            lead.save(
-                update_fields=[
-                    "score",
-                    "category",
-                    "updated_at",
-                ]
+        if changed_fields:
+            log_activity(
+                lead,
+                LeadActivity.Type.LEAD_UPDATED,
+                f"Updated: {', '.join(changed_fields)}",
             )
 
     @action(detail=True, methods=["post"])
@@ -245,7 +257,7 @@ class LeadViewSet(viewsets.ModelViewSet):
                 },
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
-
+        previous_status = lead.status
         lead.status = new_status
 
         lead.save(
@@ -253,6 +265,13 @@ class LeadViewSet(viewsets.ModelViewSet):
                 "status",
                 "updated_at",
             ]
+        )
+
+        log_activity(
+            lead,
+            LeadActivity.Type.STATUS_CHANGED,
+            f"Status changed from {previous_status} to {new_status}",
+            **{"from": previous_status, "to": new_status},
         )
 
         return Response(
@@ -299,6 +318,17 @@ class LeadViewSet(viewsets.ModelViewSet):
             "conversion_rate": conversion_rate,
             "by_source": by_source,
         })
+
+    @action(detail=True, methods=["get"])
+    def activity(self, request, id=None):
+        lead = self.get_object()
+        queryset = lead.activities.all()
+
+        paginator = ActivityPagination()
+        page = paginator.paginate_queryset(queryset, request, view=self)
+        data = LeadActivitySerializer(page, many=True).data
+
+        return paginator.get_paginated_response(data)
 
 
 # Follow-ups API
