@@ -1,43 +1,68 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { listFollowUps } from '../api/leadsService.js';
+import { toApiError } from '../api/apiErrors.js';
+import ErrorMessage from './ErrorMessage.jsx';
+import LoadingSpinner from './LoadingSpinner.jsx';
 import './FollowUpReminder.css';
 
 const TABS = [
-  { key: 'today', label: 'Today' },
-  { key: 'overdue', label: 'Overdue' },
+  { key: 'today', label: 'Today', empty: 'No follow-ups for today.' },
+  { key: 'overdue', label: 'Overdue', empty: 'No overdue follow-ups.' },
+  { key: 'upcoming', label: 'Upcoming', empty: 'No upcoming follow-ups.' },
 ];
 
-// Dashboard.jsx still uses this until integration
-function SingleReminder({ leadName, dueDate }) {
-  const [done, setDone] = useState(false);
+const EMPTY_DATA = {
+  today: { count: 0, results: [] },
+  overdue: { count: 0, results: [] },
+  upcoming: { count: 0, results: [] },
+};
 
-  return (
-    <div className="follow-up-reminder">
-      <div
-        className={`follow-up-reminder-content ${
-          done ? 'follow-up-reminder-completed' : ''
-        }`}
-      >
-        <h3>Follow up with {leadName}</h3>
-        <p>Due: {dueDate}</p>
-      </div>
-
-      <label className="follow-up-reminder-checkbox">
-        <input
-          type="checkbox"
-          checked={done}
-          onChange={(event) => setDone(event.target.checked)}
-        />
-        Done
-      </label>
-    </div>
-  );
-}
-
-function FollowUpTabs({ today = [], overdue = [] }) {
+function FollowUpReminder() {
   const [activeTab, setActiveTab] = useState('today');
-  const lists = { today, overdue };
-  const items = lists[activeTab];
+  const [data, setData] = useState(EMPTY_DATA);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    Promise.all(TABS.map((tab) => listFollowUps(tab.key)))
+      .then(([today, overdue, upcoming]) => {
+        if (cancelled) return;
+        setData({ today, overdue, upcoming });
+        setError('');
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(toApiError(err).message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  const handleRetry = () => {
+    setLoading(true);
+    setError('');
+    setReloadKey((key) => key + 1);
+  };
+
+  if (loading) {
+    return <LoadingSpinner message="Loading follow-ups..." />;
+  }
+
+  if (error) {
+    return <ErrorMessage message={error} onRetry={handleRetry} />;
+  }
+
+  const activeConfig = TABS.find((tab) => tab.key === activeTab);
+  const items = data[activeTab].results;
 
   return (
     <div className="follow-up-panel">
@@ -52,25 +77,23 @@ function FollowUpTabs({ today = [], overdue = [] }) {
           >
             {tab.label}
             <span className={`follow-up-count is-${tab.key}`}>
-              {lists[tab.key].length}
+              {data[tab.key].count}
             </span>
           </button>
         ))}
       </div>
 
       {items.length === 0 ? (
-        <p className="follow-up-empty">
-          {activeTab === 'today'
-            ? 'No follow-ups for today.'
-            : 'No overdue follow-ups.'}
-        </p>
+        <p className="follow-up-empty">{activeConfig.empty}</p>
       ) : (
         <ul className="follow-up-list">
           {items.map((item) => (
             <li key={item.code} className="follow-up-item">
               <div>
                 <strong>{item.name}</strong>
-                <span>{item.code} · {item.date} · {item.category}</span>
+                <span>
+                  {item.code} · {item.date} · {item.category}
+                </span>
               </div>
               <Link to={`/app/leads/${item.code}`}>Open</Link>
             </li>
@@ -79,14 +102,6 @@ function FollowUpTabs({ today = [], overdue = [] }) {
       )}
     </div>
   );
-}
-
-function FollowUpReminder({ leadName, dueDate, today, overdue }) {
-  if (leadName) {
-    return <SingleReminder leadName={leadName} dueDate={dueDate} />;
-  }
-
-  return <FollowUpTabs today={today} overdue={overdue} />;
 }
 
 export default FollowUpReminder;
