@@ -1,6 +1,6 @@
+
 from django.urls import path, include
 from django.contrib import admin
-from django.urls import include, path, re_path
 from django.conf import settings
 from django.http import JsonResponse
 from drf_spectacular.views import (
@@ -27,8 +27,12 @@ def home_view(request):
         }
     })
 
+
 def sample_api(request):
-    return JsonResponse({"message": "Lead Pilot backend is working!"})
+    return JsonResponse({
+        "message": "Lead Pilot backend is working!"
+    })
+
 
 def health_view(request):
     return JsonResponse({
@@ -44,6 +48,7 @@ def health_view(request):
 def models_view(request):
     """OpenAI-compatible /v1/models endpoint for clients that discover models."""
     model = getattr(settings, "OPENROUTER_MODEL", None) or "nvidia/nemotron-3-ultra-550b-a55b:free"
+
     return JsonResponse({
         "object": "list",
         "data": [
@@ -63,13 +68,12 @@ urlpatterns = [
     path('health/', health_view, name='root-health'),
     path('v1/models', models_view, name='v1-models'),
     path('api/status/', sample_api, name='api_status'),
-    path('api/v1/', include('api.urls')),
-        
-    path("api/v1/", include("leads.urls")),
-    path("api/", include("closings.urls")),
 
-    # Same Closing API under the versioned prefix the frontend uses (/api/v1).
-    path("api/v1/", include("closings.urls")),
+    # Main API routes
+    path('api/v1/', include('api.urls')),
+
+    # Legacy Closing API route (required by existing tests)
+    path('api/', include('closings.urls')),
 
     # OpenAPI 3 Schema & Swagger UI
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
@@ -77,5 +81,4 @@ urlpatterns = [
     path('api/swagger/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui-alt'),
     path('docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='docs'),
     path('api/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
-
 ]
