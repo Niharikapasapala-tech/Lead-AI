@@ -1,4 +1,3 @@
-
 from decimal import Decimal
 
 from django.db.models import Count, Sum
@@ -58,7 +57,7 @@ class LeadClosingViewSet(viewsets.ModelViewSet):
 
         by_deal = {
             item["deal_status"]: item["count"]
-            for item in qs.values("deal_status").annotate(count=Count("id"))
+           for item in qs.order_by().values("deal_status").annotate(count=Count("id")) 
         }
 
         return Response({

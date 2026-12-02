@@ -1,4 +1,3 @@
-
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -227,6 +226,36 @@ class LeadClosingApiTests(TestCase):
                 "Won": 1,
                 "Lost": 1,
             },
+        )
+
+    # NEW TEST: Two Won closings must return Won = 2
+
+    def test_summary_counts_multiple_won_closings(self):
+        self.create_closing(
+            deal_status="Won",
+            billing_status="Paid",
+        )
+
+        lead2 = self.create_another_lead(
+            "LEAD-TWO-WON",
+            "Second Won Lead",
+        )
+
+        self.create_closing(
+            lead=lead2,
+            deal_status="Won",
+            billing_status="Paid",
+        )
+
+        response = self.client.get(
+            f"{self.url}summary/"
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.data["count"], 2)
+        self.assertEqual(
+            response.data["by_deal_status"]["Won"],
+            2,
         )
 
     def test_summary_does_not_include_other_users_closings(self):
