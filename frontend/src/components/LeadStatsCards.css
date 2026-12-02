@@ -1,12 +1,12 @@
 
 .lead-stats-container {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 12px;
   width: 100%;
 }
 
 .lead-stat-card {
-  flex: 1;
   background-color: white;
   border: 1px solid #e5e7eb;
   border-radius: 10px;
@@ -24,4 +24,69 @@
   font-weight: bold;
   margin: 0;
   color: #222222;
+}
+
+.lead-stat-card-hot h2 { color: #dc2626; }
+.lead-stat-card-warm h2 { color: #d97706; }
+.lead-stat-card-cold h2 { color: #2563eb; }
+.lead-stat-card-converted h2,
+.lead-stat-card-rate h2 { color: #059669; }
+
+/* Leads by source */
+.lead-sources {
+  margin-top: 16px;
+  background-color: white;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 16px;
+}
+
+.lead-sources h3 {
+  margin: 0 0 12px 0;
+  font-size: 16px;
+}
+
+.lead-sources-empty {
+  margin: 0;
+  color: #808080;
+}
+
+.lead-sources-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.lead-sources-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 140px) 1fr 40px;
+  align-items: center;
+  gap: 12px;
+}
+
+.lead-sources-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lead-sources-bar {
+  height: 6px;
+  border-radius: 3px;
+  background-color: #e5e7eb;
+  overflow: hidden;
+}
+
+.lead-sources-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background-color: #2563eb;
+}
+
+.lead-sources-count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
