@@ -20,6 +20,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_FILE = BASE_DIR / ".env"
 load_dotenv(ENV_FILE)
 
+# Also load the repo-root .env (one level up) so variables placed there are
+# picked up. backend/.env values take precedence (loaded first).
+ROOT_ENV_FILE = BASE_DIR.parent / ".env"
+if ROOT_ENV_FILE.exists():
+    load_dotenv(ROOT_ENV_FILE)
+
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG =True
 
@@ -90,6 +96,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'config.middleware.RetryOnTransientConnectionErrorMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
@@ -125,6 +132,54 @@ OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL")
 OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL")
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL") or "nvidia/nemotron-3-ultra-550b-a55b:free"
 OPENROUTER_API_BASE_URL = os.getenv("OPENROUTER_API_BASE_URL") or "https://openrouter.ai/api/v1"
+# Comma-separated fallback models tried in order when the primary fails.
+OPENROUTER_FALLBACK_MODELS = os.getenv("OPENROUTER_FALLBACK_MODELS", "")
+
+# Groq (OpenAI-compatible) cross-provider fallback. Groq serves open-source
+# models (Llama/GPT-OSS/Qwen) on its own free tier, so when OpenRouter's
+# shared free-models-per-day quota is exhausted the chat still responds.
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+GROQ_MODEL = os.getenv("GROQ_MODEL") or "openai/gpt-oss-20b"
+GROQ_BASE_URL = os.getenv("GROQ_BASE_URL") or "https://api.groq.com/openai/v1"
+
+# Max connections the chatbot's Postgres pool may open. Keep small: the
+# Supabase pooler (session mode) caps total clients (~15) and the dev
+# autoreloader runs two processes, each with its own pool. Use 2 so the pool
+# holds at most two connections per process (the checkpointer reuses them).
+CHATBOT_POOL_MAX_SIZE = int(os.getenv("CHATBOT_POOL_MAX_SIZE", "2"))
+
+# Chatbot daily AI message limit per user (assistant messages counted).
+CHATBOT_DAILY_AI_LIMIT = int(os.getenv("CHATBOT_DAILY_AI_LIMIT", "100"))
+
+# Max history messages injected into the model context (stored history unchanged).
+CHATBOT_HISTORY_LIMIT = int(os.getenv("CHATBOT_HISTORY_LIMIT", "30"))
+
+# LLM request timeout in seconds.
+CHATBOT_TIMEOUT = int(os.getenv("CHATBOT_TIMEOUT", "30"))
+
+# RAG (Qdrant vector database) configuration.
+QDRANT_URL = os.getenv("QDRANT_URL")
+QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
+# Embedding provider chain (comma-separated). Each is tried in order; local
+# (offline) is always the final fallback. Options: openrouter, huggingface,
+# mistral, local.
+RAG_EMBEDDING_PROVIDER = os.getenv("RAG_EMBEDDING_PROVIDER", "local")
+OPENROUTER_EMBEDDING_MODEL = os.getenv("OPENROUTER_EMBEDDING_MODEL")
+HUGGINGFACE_ACCESS_TOKEN = os.getenv("HUGGINGFACE_ACCESS_TOKEN")
+HUGGINGFACE_EMBEDDING_MODEL = (
+    os.getenv("HUGGINGFACE_EMBEDDING_MODEL")
+    or "sentence-transformers/all-MiniLM-L6-v2"
+)
+MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY")
+
+# Tests must never touch the network or a shared Qdrant: force the offline
+# local embedder and the in-process in-memory Qdrant when running tests.
+import sys as _sys
+
+if "test" in _sys.argv:
+    QDRANT_URL = None
+    QDRANT_API_KEY = None
+    RAG_EMBEDDING_PROVIDER = "local"
 
 
 # Database
@@ -152,7 +207,14 @@ else:
             "PASSWORD": _db_env("PASSWORD"),
             "HOST": DATABASE_HOST,
             "PORT": _db_env("PORT", "5432"),
-            "CONN_MAX_AGE": 60,
+            # Close Django's connection after each request. The Supabase
+            # pooler runs in session mode with a small pool_size (~15), and the
+            # dev autoreloader runs two processes, so keeping connections alive
+            # (CONN_MAX_AGE > 0) quickly exhausts the pool. Health checks let
+            # Django transparently recycle a connection the pooler has dropped.
+            "CONN_MAX_AGE": 0,
+            "CONN_HEALTH_CHECKS": True,
+            "DISABLE_SERVER_SIDE_CURSORS": True,
             "OPTIONS": {
                 "sslmode": _db_env("SSLMODE", "require"),
             },
