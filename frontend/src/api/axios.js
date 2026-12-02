@@ -3,7 +3,7 @@ import axios from 'axios'
 // Every service path is relative to the versioned API root (/api/v1).
 // In development Vite proxies /api to Django, so no CORS setup is needed.
 // Override with VITE_API_BASE_URL (e.g. https://api.example.com/api/v1) in production.
-function getApiBaseUrl() {
+export function getApiBaseUrl() {
   const configuredUrl = import.meta.env.VITE_API_BASE_URL?.trim()
   const baseUrl = configuredUrl || '/api/v1'
   const normalized = baseUrl.replace(/\/+$/, '')
