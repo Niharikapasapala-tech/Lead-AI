@@ -108,3 +108,29 @@ class Callback(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class LeadActivity(models.Model):
+    class Type(models.TextChoices):
+        LEAD_CREATED = "lead_created"
+        LEAD_UPDATED = "lead_updated"
+        STATUS_CHANGED = "status_changed"
+        CALLBACK_ADDED = "callback_added"
+        TRANSFERRED = "transferred_to_closing"
+        CLOSING_UPDATED = "closing_updated"
+
+    lead = models.ForeignKey(
+        Lead,
+        on_delete=models.CASCADE,
+        related_name="activities",
+    )
+    type = models.CharField(max_length=40, choices=Type.choices)
+    message = models.CharField(max_length=300)
+    meta = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.lead.lead_code} - {self.type}"

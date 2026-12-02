@@ -8,7 +8,8 @@ from rest_framework.test import APIClient
 from api.clerk_auth import ClerkUser
 from api.models import UserProfile
 
-from .models import Callback, Lead
+
+from .models import Callback, Lead, LeadActivity
 
 
 class LeadApiTests(TestCase):
@@ -80,6 +81,16 @@ class LeadApiTests(TestCase):
             self.profile.pk,
         )
 
+        activity = LeadActivity.objects.get(
+            lead__lead_code=response.data["id"]
+        )
+        self.assertEqual(
+            LeadActivity.objects.filter(lead=activity.lead).count(),
+            1,
+        )
+        self.assertEqual(activity.type, LeadActivity.Type.LEAD_CREATED)
+        self.assertEqual(activity.message, "Lead created")
+
     def test_duplicate_email_returns_409(self):
         first_response = self.client.post(
             self.url,
@@ -145,6 +156,22 @@ class LeadApiTests(TestCase):
 
         self.assertEqual(response.status_code, 404)
 
+    def test_cannot_view_another_users_lead_activity(self):
+        other_profile = UserProfile.objects.create(
+            clerk_id="clerk-lead-user-2",
+            email="other-lead-user@example.com",
+        )
+        other_lead = self.create_lead(
+            lead_code="LEAD-0002",
+            owner=other_profile,
+        )
+
+        response = self.client.get(
+            f"{self.url}{other_lead.lead_code}/activity/"
+        )
+
+        self.assertEqual(response.status_code, 404)
+
     def test_status_can_move_from_new_to_contacted(self):
         lead = self.create_lead(lead_code="LEAD-0001")
 
@@ -158,6 +185,15 @@ class LeadApiTests(TestCase):
         lead.refresh_from_db()
         self.assertEqual(lead.status, "Contacted")
         self.assertEqual(response.data["status"], "Contacted")
+
+        activity = LeadActivity.objects.get(
+            lead=lead,
+            type=LeadActivity.Type.STATUS_CHANGED,
+        )
+        self.assertEqual(
+            activity.meta,
+            {"from": "New", "to": "Contacted"},
+        )
 
     def test_invalid_new_to_won_transition_returns_next_options(self):
         lead = self.create_lead(lead_code="LEAD-0001")
@@ -313,6 +349,15 @@ class CallbackApiTests(TestCase):
             self.url,
             self.payload,
             format="json",
+        )
+
+        activity = LeadActivity.objects.get(
+            lead=self.lead,
+            type=LeadActivity.Type.CALLBACK_ADDED,
+        )
+        self.assertEqual(
+            activity.message,
+            "Callback scheduled for 25 Nov 2026",
         )
 
         self.assertEqual(response.status_code, 201)
@@ -548,3 +593,46 @@ class NextLeadCodeTests(TestCase):
         )
 
         self.assertEqual(next_lead_code(), "LEAD-0008")
+
+    def test_activity_is_newest_first_and_paginated(self):
+        profile = UserProfile.objects.create(
+            clerk_id="clerk-activity",
+            email="activity@example.com",
+        )
+        lead = Lead.objects.create(
+            lead_code="LEAD-0001",
+            owner=profile,
+            name="Activity Lead",
+        )
+        older = LeadActivity.objects.create(
+            lead=lead,
+            type=LeadActivity.Type.LEAD_CREATED,
+            message="Older activity",
+        )
+        newer = LeadActivity.objects.create(
+            lead=lead,
+            type=LeadActivity.Type.LEAD_UPDATED,
+            message="Newer activity",
+        )
+
+        LeadActivity.objects.filter(pk=older.pk).update(
+            created_at=timezone.now() - timedelta(days=1)
+        )
+
+        client = APIClient()
+        client.force_authenticate(
+            user=ClerkUser(id=profile.clerk_id, payload={})
+        )
+        response = client.get(
+            f"/api/v1/leads/{lead.lead_code}/activity/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 2)
+        self.assertIn("next", response.data)
+        self.assertIn("previous", response.data)
+        self.assertIn("results", response.data)
+        self.assertEqual(
+            [item["id"] for item in response.data["results"]],
+            [newer.id, older.id],
+        )

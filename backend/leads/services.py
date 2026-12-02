@@ -6,6 +6,10 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from .models import Callback, Lead
 from api import task_loader
+from django.db import transaction
+
+from .activity import log_activity
+from .models import Callback, Lead, LeadActivity
 
 
 def score_and_category(data):
@@ -92,7 +96,15 @@ def create_callback(*, validated_data, user_id):
             {"lead_id": "This lead does not belong to your account."}
         )
 
-    return Callback.objects.create(**validated_data)
+    with transaction.atomic():
+        callback = Callback.objects.create(**validated_data)
+        log_activity(
+            lead,
+            LeadActivity.Type.CALLBACK_ADDED,
+            f"Callback scheduled for {callback.callback_date:%d %b %Y}",
+        )
+
+    return callback
 
 
 def get_callback_for_user(*, callback_id, user_id):
