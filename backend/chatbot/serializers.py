@@ -60,6 +60,18 @@ class ChatSendMessageSerializer(serializers.Serializer):
         max_length=4000,
         trim_whitespace=True,
     )
+    attachment_name = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=255,
+        help_text="Original filename of an attached file (optional).",
+    )
+    attachment_text = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=20000,
+        help_text="Extracted text of the attached file, used as LLM context (optional).",
+    )
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
