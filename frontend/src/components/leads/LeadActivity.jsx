@@ -1,59 +1,59 @@
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { getLeadActivities } from '../../api/leadsService.js'
 import './LeadActivity.css'
 
-const sampleActivities = [
-  {
-    id: 1,
-    type: 'created',
-    title: 'Lead created',
-    message: 'New lead was added to the system.',
-    date: '2026-11-30T09:30:00',
-  },
-  {
-    id: 2,
-    type: 'status',
-    title: 'Status changed',
-    message: 'Lead status changed from Cold to Warm.',
-    date: '2026-11-30T10:15:00',
-  },
-  {
-    id: 3,
+function getActivityDetails(type) {
+  const details = {
+    lead_created: {
+      type: 'created',
+      title: 'Lead created',
+      icon: '+',
+    },
+    lead_updated: {
+      type: 'updated',
+      title: 'Lead updated',
+      icon: '✎',
+    },
+    status_changed: {
+      type: 'status',
+      title: 'Status changed',
+      icon: '↻',
+    },
+    callback_added: {
+      type: 'followup',
+      title: 'Callback added',
+      icon: '✓',
+    },
+    transferred_to_closing: {
+      type: 'status',
+      title: 'Transferred to closing',
+      icon: '↻',
+    },
+    closing_updated: {
+      type: 'updated',
+      title: 'Closing updated',
+      icon: '✎',
+    },
+  }
+
+  return details[type] || {
     type: 'updated',
-    title: 'Lead updated',
-    message: 'Lead contact details were updated.',
-    date: '2026-11-30T11:00:00',
-  },
-  {
-    id: 4,
-    type: 'status',
-    title: 'Status changed',
-    message: 'Lead status changed from Warm to Hot.',
-    date: '2026-11-30T12:00:00',
-  },
-  {
-    id: 5,
-    type: 'updated',
-    title: 'Lead updated',
-    message: 'Lead company information was updated.',
-    date: '2026-11-30T13:00:00',
-  },
-  {
-    id: 6,
-    type: 'followup',
-    title: 'Follow-up added',
-    message: 'A new follow-up activity was added.',
-    date: '2026-11-30T14:00:00',
-  },
-]
+    title: 'Activity',
+    icon: '•',
+  }
+}
 
 function getRelativeTime(date) {
-  const now = new Date()
   const activityDate = new Date(date)
+
+  if (Number.isNaN(activityDate.getTime())) {
+    return 'Date unavailable'
+  }
 
   const difference = Math.max(
     0,
-    Math.floor((now - activityDate) / 1000)
+    Math.floor((new Date() - activityDate) / 1000)
   )
 
   if (difference < 60) return 'Just now'
@@ -77,17 +77,120 @@ function getRelativeTime(date) {
   return `${days} days ago`
 }
 
-function LeadActivity({ activities = sampleActivities } = {}) {
+function LeadActivity({ leadId }) {
+  const [activities, setActivities] = useState([])
   const [visibleCount, setVisibleCount] = useState(3)
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState('')
+  const [nextPage, setNextPage] = useState(null)
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadActivities() {
+      if (!leadId) {
+        setActivities([])
+        setLoading(false)
+        return
+      }
+
+      setLoading(true)
+      setError('')
+      setActivities([])
+      setVisibleCount(3)
+      setNextPage(null)
+
+      try {
+        const response = await getLeadActivities(leadId, 1)
+
+        if (cancelled) return
+
+        const results = Array.isArray(response?.results)
+          ? response.results
+          : []
+
+        setActivities(results)
+        setNextPage(response?.next || null)
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err?.response?.data?.detail ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Unable to load activities.'
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false)
+        }
+      }
+    }
+
+    loadActivities()
+
+    return () => {
+      cancelled = true
+    }
+  }, [leadId])
 
   const sortedActivities = [...activities].sort(
-    (a, b) => new Date(b.date) - new Date(a.date)
+    (a, b) => new Date(b.created_at) - new Date(a.created_at)
   )
 
   const visibleActivities = sortedActivities.slice(0, visibleCount)
 
-  function handleLoadMore() {
-    setVisibleCount((previousCount) => previousCount + 3)
+  async function handleLoadMore() {
+    if (visibleCount < sortedActivities.length) {
+      setVisibleCount((count) => count + 3)
+      return
+    }
+
+    if (!nextPage || loadingMore) return
+
+    setLoadingMore(true)
+    setError('')
+
+    try {
+      const response = await getLeadActivities(
+        leadId,
+        getNextPageNumber(nextPage)
+      )
+
+      const newActivities = Array.isArray(response?.results)
+        ? response.results
+        : []
+
+      setActivities((current) => {
+        const existingIds = new Set(current.map((item) => item.id))
+        return [
+          ...current,
+          ...newActivities.filter((item) => !existingIds.has(item.id)),
+        ]
+      })
+
+      setNextPage(response?.next || null)
+      setVisibleCount((count) => count + 3)
+    } catch (err) {
+      setError(
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Unable to load more activities.'
+      )
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  function getNextPageNumber(nextUrl) {
+    try {
+      const url = new URL(nextUrl, window.location.origin)
+      return Number(url.searchParams.get('page')) || 2
+    } catch {
+      return 2
+    }
   }
 
   return (
@@ -96,7 +199,14 @@ function LeadActivity({ activities = sampleActivities } = {}) {
         Activity Timeline
       </h3>
 
-      {sortedActivities.length === 0 ? (
+      {loading ? (
+        <p>Loading activities...</p>
+      ) : error && activities.length === 0 ? (
+        <div className="lead-activity__empty">
+          <p>Unable to load activities</p>
+          <span>{error}</span>
+        </div>
+      ) : sortedActivities.length === 0 ? (
         <div className="lead-activity__empty">
           <p>No activities yet</p>
           <span>
@@ -106,45 +216,51 @@ function LeadActivity({ activities = sampleActivities } = {}) {
       ) : (
         <>
           <div className="lead-activity__list">
-            {visibleActivities.map((activity) => (
-              <div className="lead-activity__item" key={activity.id}>
-                <div
-                  className={`lead-activity__icon lead-activity__icon--${activity.type}`}
-                >
-                  {activity.type === 'created'
-                    ? '+'
-                    : activity.type === 'status'
-                      ? '↻'
-                      : activity.type === 'followup'
-                        ? '✓'
-                        : '✎'}
-                </div>
+            {visibleActivities.map((activity) => {
+              const details = getActivityDetails(activity.type)
+              const date = activity.created_at
 
-                <div className="lead-activity__content">
-                  <h4>{activity.title}</h4>
-
-                  <p>{activity.message}</p>
-
-                  <time
-                    dateTime={activity.date}
-                    title={new Date(activity.date).toLocaleString()}
+              return (
+                <div className="lead-activity__item" key={activity.id}>
+                  <div
+                    className={`lead-activity__icon lead-activity__icon--${details.type}`}
                   >
-                    {getRelativeTime(activity.date)}
-                  </time>
+                    {details.icon}
+                  </div>
+
+                  <div className="lead-activity__content">
+                    <h4>{details.title}</h4>
+
+                    <p>{activity.message}</p>
+
+                    <time
+                      dateTime={date}
+                      title={
+                        date
+                          ? new Date(date).toLocaleString()
+                          : ''
+                      }
+                    >
+                      {getRelativeTime(date)}
+                    </time>
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
 
-          {visibleCount < sortedActivities.length && (
+          {(visibleCount < sortedActivities.length || nextPage) && (
             <button
               className="lead-activity__load-more"
               type="button"
               onClick={handleLoadMore}
+              disabled={loadingMore}
             >
-              Load more
+              {loadingMore ? 'Loading...' : 'Load more'}
             </button>
           )}
+
+          {error && <p role="alert">{error}</p>}
         </>
       )}
     </section>

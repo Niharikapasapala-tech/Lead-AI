@@ -119,3 +119,22 @@
   font-size: 13px;
   color: #9ca3af;
 }
+
+/* Callback activity icon */
+.lead-activity__icon--followup {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+/* Loading and error messages */
+.lead-activity__message {
+  padding: 12px;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+/* Disabled Load more button */
+.lead-activity__load-more:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
