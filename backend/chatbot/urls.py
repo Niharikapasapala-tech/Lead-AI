@@ -10,6 +10,7 @@ from .views import (
     LeadDraftEmailView,
     UsageView,
     ChatAttachmentUploadView,
+    DocumentDeleteView,
 )
 
 app_name = "chatbot"
@@ -41,5 +42,10 @@ urlpatterns = [
         "conversations/<uuid:conversation_id>/messages/",
         ChatAPIView.as_view(),
         name="conversation-messages",
+    ),
+    path(
+        "documents/<uuid:document_id>/",
+        DocumentDeleteView.as_view(),
+        name="document-delete",
     ),
 ]

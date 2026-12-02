@@ -12,6 +12,7 @@ from psycopg_pool import ConnectionPool
 
 from .tools import build_lead_tools
 from .rag import build_rag_context, ensure_user_indexed
+from .document_rag import build_document_context
 
 logger = logging.getLogger(__name__)
 
@@ -327,6 +328,11 @@ def create_lead_pilot_graph(
             rag_context = build_rag_context(user_id, query)
             if rag_context:
                 messages.insert(insert_at, SystemMessage(content=rag_context))
+                insert_at += 1
+            # RAG: retrieve the user's most relevant document chunks
+            doc_context = build_document_context(user_id, query)
+            if doc_context:
+                messages.insert(insert_at, SystemMessage(content=doc_context))
         # Trim history to limit tokens sent to the model (stored history unchanged).
         history_limit = getattr(settings, "CHATBOT_HISTORY_LIMIT", 30)
         messages = _trim_history(messages, history_limit)
