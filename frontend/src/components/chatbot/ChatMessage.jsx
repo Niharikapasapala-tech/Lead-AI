@@ -66,6 +66,9 @@ function ChatMessage({ message }) {
               {message.text}
             </ReactMarkdown>
           )}
+          {!isUser && message.streaming && (
+            <span className="chat-stream-caret" aria-hidden="true" />
+          )}
         </div>
       </div>
     </article>

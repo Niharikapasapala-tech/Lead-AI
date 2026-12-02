@@ -98,6 +98,10 @@ class ChatMessage(models.Model):
         choices=ROLE_CHOICES,
     )
     content = models.TextField()
+    model = models.CharField(max_length=120, blank=True, default="")
+    prompt_tokens = models.PositiveIntegerField(null=True, blank=True)
+    completion_tokens = models.PositiveIntegerField(null=True, blank=True)
+    latency_ms = models.PositiveIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:

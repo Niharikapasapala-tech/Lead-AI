@@ -7,7 +7,8 @@ import {
   getConversation,
   renameConversation,
   deleteConversation,
-  sendChatMessage,
+  streamChatMessage,
+  uploadChatAttachment,
 } from '../api/chatbotService.js'
 import './ChatPage.css'
 
@@ -29,9 +30,20 @@ function ChatPage() {
   const [loadingList, setLoadingList] = useState(true)
   const [error, setError] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [attachment, setAttachment] = useState(null)
+  const [uploading, setUploading] = useState(false)
 
   const conversationRef = useRef(null)
   const inputRef = useRef(null)
+  const fileInputRef = useRef(null)
+  const streamTimerRef = useRef(null)
+
+  // Clear any in-flight streaming reveal timer on unmount
+  useEffect(() => {
+    return () => {
+      if (streamTimerRef.current) clearTimeout(streamTimerRef.current)
+    }
+  }, [])
 
   // Scroll conversation to bottom whenever messages or sending state changes
   useEffect(() => {
@@ -99,6 +111,7 @@ function ChatPage() {
     setMessages([])
     setError('')
     setDraft('')
+    setAttachment(null)
     inputRef.current?.focus()
   }
 
@@ -130,54 +143,116 @@ function ChatPage() {
     }
   }
 
+  // Upload & extract text from an attached file
+  const handleFileSelected = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+
+    setUploading(true)
+    setError('')
+    try {
+      const data = await uploadChatAttachment(file)
+      setAttachment({ name: data.filename || file.name, text: data.text })
+      inputRef.current?.focus()
+    } catch (err) {
+      setError(err?.response?.data?.message || err?.message || 'Unable to read the file.')
+    } finally {
+      setUploading(false)
+    }
+  }
+
   // Send message through LangGraph
   const handleSendMessage = async (customPrompt = null) => {
     const textToSend = typeof customPrompt === 'string' ? customPrompt : draft
     const prompt = textToSend.trim()
-    if (!prompt || sending) return
+    const attach = attachment
+    if ((!prompt && !attach) || sending || uploading) return
 
     setSending(true)
     setError('')
     setDraft('')
+    setAttachment(null)
 
     const tempUserMsg = {
       id: crypto.randomUUID(),
       sender: 'user',
-      text: prompt,
+      text: attach ? `${prompt}${prompt ? '\n\n' : ''}📎 ${attach.name}` : prompt,
     }
-    setMessages((prev) => [...prev, tempUserMsg])
+    const aiMsgId = crypto.randomUUID()
+    setMessages((prev) => [
+      ...prev,
+      tempUserMsg,
+      { id: aiMsgId, sender: 'ai', text: '', streaming: true },
+    ])
 
-    try {
-      const res = await sendChatMessage(prompt, activeId)
-      const assistantText = res.assistant_response
-
-      const tempAiMsg = {
-        id: crypto.randomUUID(),
-        sender: 'ai',
-        text: assistantText,
-      }
-      setMessages((prev) => [...prev, tempAiMsg])
-
-      // If this was a new conversation, update active state & list
-      if (!activeId && res.conversation_id) {
-        setActiveId(res.conversation_id)
-        setActiveTitle(res.conversation_title || 'New Conversation')
-        fetchConversationsList()
-      } else if (res.conversation_title && res.conversation_title !== activeTitle) {
-        setActiveTitle(res.conversation_title)
-        setConversations((prev) =>
-          prev.map((c) =>
-            c.id === activeId ? { ...c, title: res.conversation_title } : c
+    // Progressive reveal: accumulate the full target text as tokens arrive, but
+    // paint it in small slices on a timer. This guarantees a visible token-by-token
+    // stream even when the network/provider delivers the answer in large chunks
+    // (which React would otherwise batch into a single render).
+    let target = ''
+    let shown = 0
+    const reveal = () => {
+      if (shown < target.length) {
+        shown = Math.min(target.length, shown + 6)
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === aiMsgId ? { ...m, text: target.slice(0, shown) } : m
           )
         )
       }
+      streamTimerRef.current = setTimeout(reveal, 16)
+    }
+    streamTimerRef.current = setTimeout(reveal, 16)
+
+    try {
+      const { meta } = await streamChatMessage({
+        message: prompt || 'Please review the attached file.',
+        conversationId: activeId,
+        attachment: attach,
+        onToken: (chunk) => {
+          target += chunk
+        },
+        onMeta: (data) => {
+          if (!activeId && data?.conversation_id) {
+            setActiveId(data.conversation_id)
+            setActiveTitle(data.conversation_title || 'New Conversation')
+            fetchConversationsList()
+          } else if (data?.conversation_title && data.conversation_title !== activeTitle) {
+            setActiveTitle(data.conversation_title)
+            setConversations((prev) =>
+              prev.map((c) =>
+                c.id === activeId ? { ...c, title: data.conversation_title } : c
+              )
+            )
+          }
+        },
+      })
+
+      // Paint any remaining text and clear the streaming flag.
+      if (streamTimerRef.current) clearTimeout(streamTimerRef.current)
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === aiMsgId ? { ...m, text: target, streaming: false } : m
+        )
+      )
+
+      if (!meta?.conversation_id && !activeId) {
+        fetchConversationsList()
+      }
     } catch (err) {
+      if (streamTimerRef.current) clearTimeout(streamTimerRef.current)
+      setMessages((prev) => prev.filter((m) => m.id !== aiMsgId || m.text))
       const errMsg =
         err?.response?.data?.message ||
         err?.message ||
         'Unable to generate AI response. Please try again.'
       setError(errMsg)
     } finally {
+      if (streamTimerRef.current) {
+        clearTimeout(streamTimerRef.current)
+        streamTimerRef.current = null
+      }
       setSending(false)
       inputRef.current?.focus()
     }
@@ -284,12 +359,16 @@ function ChatPage() {
                 </div>
               </div>
             ) : (
-              messages.map((message) => (
-                <ChatMessage key={message.id} message={message} />
-              ))
+              messages
+                .filter((m) => !(m.streaming && !m.text))
+                .map((message) => (
+                  <ChatMessage key={message.id} message={message} />
+                ))
             )}
 
-            {sending && <AiTypingIndicator text="Thinking with memory..." />}
+            {sending && !messages.some((m) => m.streaming && m.text) && (
+              <AiTypingIndicator text="Thinking with memory..." />
+            )}
           </div>
 
           {/* Message composer */}
@@ -297,6 +376,26 @@ function ChatPage() {
             {error && (
               <div className="chat-error" role="alert">
                 <span>{error}</span>
+              </div>
+            )}
+
+            {(attachment || uploading) && (
+              <div className="chat-attachment">
+                {uploading ? (
+                  <span className="chat-attachment-chip is-loading">Reading file…</span>
+                ) : (
+                  <span className="chat-attachment-chip">
+                    📎 {attachment.name}
+                    <button
+                      type="button"
+                      className="chat-attachment-remove"
+                      onClick={() => setAttachment(null)}
+                      aria-label="Remove attachment"
+                    >
+                      ×
+                    </button>
+                  </span>
+                )}
               </div>
             )}
 
@@ -310,6 +409,26 @@ function ChatPage() {
               <label className="sr-only" htmlFor="chat-message-input">
                 Your message
               </label>
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="sr-only"
+                accept=".txt,.csv,.md,.json,.log,.yaml,.yml,.py,.js,.ts,.jsx,.tsx,.html,.css,.xml,.ini,.cfg,.sql,.sh,.pdf,.docx"
+                onChange={handleFileSelected}
+                tabIndex={-1}
+              />
+              <button
+                type="button"
+                className="chat-attach-button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={sending || uploading}
+                aria-label="Attach a file"
+                title="Attach a file (txt, pdf, docx)"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                </svg>
+              </button>
               <textarea
                 id="chat-message-input"
                 ref={inputRef}
@@ -329,7 +448,7 @@ function ChatPage() {
               <button
                 className="chat-send-button"
                 type="submit"
-                disabled={sending || !draft.trim()}
+                disabled={sending || uploading || (!draft.trim() && !attachment)}
                 aria-label="Send message"
                 title="Send message"
               >
