@@ -1,0 +1,82 @@
+.move-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.move-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(440px, 100%);
+  padding: 24px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 20px 40px rgba(15, 23, 42, 0.25);
+}
+
+.move-dialog h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.move-dialog p {
+  margin: 0 0 6px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.move-dialog label {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.move-dialog input {
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font: inherit;
+}
+
+.move-dialog input[aria-invalid='true'] {
+  border-color: #dc2626;
+}
+
+.move-dialog .move-dialog-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
+.move-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.move-dialog-actions button {
+  padding: 9px 16px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  color: #334155;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.move-dialog-actions button.primary {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+
+.move-dialog-actions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
