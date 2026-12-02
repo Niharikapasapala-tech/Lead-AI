@@ -1,3 +1,4 @@
+
 from django.db import models
 
 
@@ -27,7 +28,7 @@ class ContactMethod(models.Model):
     class Meta:
         ordering = ["created_at"]
 
-    def str(self):
+    def __str__(self):
         return f"{self.lead.lead_code} - {self.type}"
 
 
@@ -58,5 +59,5 @@ class ContactProgress(models.Model):
     completed_at = models.DateTimeField(null=True, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    def str(self):
+    def __str__(self):
         return f"{self.lead.lead_code} - {self.contact_status}"
