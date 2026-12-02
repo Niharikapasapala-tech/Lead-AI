@@ -14,6 +14,39 @@
   line-height: 1.6;
 }
 
+/* API Availability Notice */
+
+.import-api-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 20px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  color: #1e40af;
+}
+
+.import-api-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #2563eb;
+}
+
+.import-api-notice strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.import-api-notice p {
+  margin: 6px 0 0;
+  color: #1e40af;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 /* CSV Upload Area */
 
 .import-leads-upload {
@@ -27,8 +60,9 @@
   border: 2px dashed #cbd5e1;
   border-radius: 12px;
   text-align: center;
-  transition: border-color 0.2s ease,
-              background 0.2s ease;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
 }
 
 .import-leads-upload:hover,
@@ -207,14 +241,26 @@
   overflow-wrap: anywhere;
 }
 
-/* Hide Shared Component Retry Button */
+/* Shared Error Component */
 
-.import-shared-error .error-message-button {
-  display: none;
+.import-shared-error {
+  width: 100%;
+  min-width: 0;
 }
 
 .import-shared-error p {
   overflow-wrap: anywhere;
+}
+
+/* Shared Retry Button */
+
+.import-shared-error .error-message-button {
+  cursor: pointer;
+}
+
+.import-shared-error .error-message-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 /* Retry Notice */
@@ -224,31 +270,6 @@
   color: #92400e;
   font-size: 12px;
   line-height: 1.6;
-}
-
-/* Functional CSV Import Retry Button */
-
-.import-retry-button {
-  margin-top: 10px;
-  padding: 9px 16px;
-  border: 1px solid #dc2626;
-  border-radius: 7px;
-  background: #ffffff;
-  color: #b91c1c;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s ease;
-}
-
-.import-retry-button:hover {
-  background: #fef2f2;
-}
-
-.import-retry-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
 }
 
 /* Import Results */
@@ -399,6 +420,11 @@
   .import-leads-instructions {
     padding: 12px;
   }
+
+  .import-api-notice {
+    padding: 12px;
+    gap: 10px;
+  }
 }
 
 @media (max-width: 400px) {
@@ -411,10 +437,6 @@
   }
 
   .import-leads-dialog .lead-dialog-actions button {
-    width: 100%;
-  }
-
-  .import-retry-button {
     width: 100%;
   }
 

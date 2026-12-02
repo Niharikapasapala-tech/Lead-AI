@@ -57,6 +57,7 @@ function validateFile(file) {
 export default function ImportLeadsDialog({
   onImport,
   onCancel,
+  apiAvailable = false,
 }) {
   const inputId = useId()
   const titleId = useId()
@@ -68,6 +69,9 @@ export default function ImportLeadsDialog({
   const [result, setResult] = useState(null)
 
   const importLock = useRef(false)
+
+  const canImport =
+    apiAvailable && typeof onImport === 'function'
 
   // Handle CSV file selection
   const handleFileChange = (event) => {
@@ -95,10 +99,18 @@ export default function ImportLeadsDialog({
   }
 
   // Submit CSV import request
-  const handleImport = async (event, isRetry = false) => {
+  const handleImport = async (
+    event,
+    isRetry = false
+  ) => {
     event?.preventDefault()
 
-    if (importLock.current || importing || result) {
+    if (
+      !canImport ||
+      importLock.current ||
+      importing ||
+      result
+    ) {
       return
     }
 
@@ -111,12 +123,6 @@ export default function ImportLeadsDialog({
     if (validationError) {
       setError(validationError)
       setErrorType('validation')
-      return
-    }
-
-    if (typeof onImport !== 'function') {
-      setError('CSV import is not connected yet.')
-      setErrorType('configuration')
       return
     }
 
@@ -154,6 +160,7 @@ export default function ImportLeadsDialog({
   // Retry failed import request
   const handleRetry = () => {
     if (
+      !canImport ||
       !file ||
       importing ||
       importLock.current ||
@@ -234,8 +241,47 @@ export default function ImportLeadsDialog({
 
         <form onSubmit={handleImport} noValidate>
           <p className="import-leads-description">
-            Upload a CSV file to create multiple leads at once.
+            Upload a CSV file to create multiple leads
+            at once.
           </p>
+
+          {/* API Availability Notice */}
+
+          {!canImport && (
+            <div
+              className="import-api-notice"
+              role="status"
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 11v5" />
+                <path d="M12 7h.01" />
+              </svg>
+
+              <div>
+                <strong>
+                  CSV import integration pending
+                </strong>
+
+                <p>
+                  You can download the sample CSV and
+                  select a file. Uploading will be
+                  enabled once the backend integration
+                  is complete.
+                </p>
+              </div>
+            </div>
+          )}
 
           {!result && (
             <>
@@ -272,7 +318,9 @@ export default function ImportLeadsDialog({
                   accept=".csv,text/csv"
                   onChange={handleFileChange}
                   disabled={importing}
-                  aria-invalid={errorType === 'validation'}
+                  aria-invalid={
+                    errorType === 'validation'
+                  }
                   autoFocus
                 />
 
@@ -306,13 +354,17 @@ export default function ImportLeadsDialog({
                 <code>{CSV_HEADER}</code>
 
                 <ul>
-                  <li>Name is required for every lead.</li>
+                  <li>
+                    Name is required for every lead.
+                  </li>
 
                   <li>
                     Use the provided CSV column headers.
                   </li>
 
-                  <li>Maximum file size is 1 MB.</li>
+                  <li>
+                    Maximum file size is 1 MB.
+                  </li>
 
                   <li>
                     Maximum 500 data rows per import.
@@ -329,37 +381,30 @@ export default function ImportLeadsDialog({
           {/* Error Handling */}
 
           {error && (
-            <div
-              role="alert"
-              className="import-leads-error"
-            >
+            <div className="import-leads-error">
               {errorType === 'validation' ? (
-                <div className="import-validation-error">
+                <div
+                  className="import-validation-error"
+                  role="alert"
+                >
                   <strong>Invalid file</strong>
                   <p>{error}</p>
                 </div>
               ) : (
                 <>
                   <div className="import-shared-error">
-                    <ErrorMessage message={error} />
+                    <ErrorMessage
+                      message={error}
+                      onRetry={handleRetry}
+                    />
                   </div>
 
                   {errorType === 'api' && file && (
-                    <>
-                      <p className="import-retry-notice">
-                        Check whether any leads were created
-                        before retrying the import.
-                      </p>
-
-                      <button
-                        className="import-retry-button"
-                        type="button"
-                        onClick={handleRetry}
-                        disabled={importing}
-                      >
-                        Try again
-                      </button>
-                    </>
+                    <p className="import-retry-notice">
+                      Check whether any leads were
+                      created before retrying the
+                      import.
+                    </p>
                   )}
                 </>
               )}
@@ -370,7 +415,9 @@ export default function ImportLeadsDialog({
 
           {importing && (
             <div role="status">
-              <LoadingSpinner message="Importing leads..." />
+              <LoadingSpinner
+                message="Importing leads..."
+              />
             </div>
           )}
 
@@ -401,7 +448,9 @@ export default function ImportLeadsDialog({
                 </div>
 
                 <div className="import-result-errors">
-                  <strong>{rowErrors.length}</strong>
+                  <strong>
+                    {rowErrors.length}
+                  </strong>
 
                   <span>Reported errors</span>
                 </div>
@@ -452,9 +501,15 @@ export default function ImportLeadsDialog({
                 className="btn btn-primary"
                 type="submit"
                 disabled={
+                  !canImport ||
                   !file ||
                   importing ||
                   errorType === 'api'
+                }
+                title={
+                  !canImport
+                    ? 'Backend integration pending'
+                    : undefined
                 }
               >
                 {importing
