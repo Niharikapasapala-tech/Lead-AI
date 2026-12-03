@@ -24,8 +24,8 @@ const DEFAULT_PAGE = 1
 const DEFAULT_PAGE_SIZE = 10
 const DEFAULT_ORDERING = '-created_at'
 
-// Enable after the CSV backend is merged and verified.
-const CSV_API_AVAILABLE = false
+// CSV backend is merged and available.
+const CSV_API_AVAILABLE = true
 
 const LEAD_STATUSES = [
   'All',
@@ -496,10 +496,13 @@ export default function LeadsPage() {
 
   // Export all leads matching the selected filters.
   const handleExportCsv = async () => {
+    // Prevent duplicate requests, empty exports,
+    // and exports while search or loading is in progress.
     if (
       !CSV_API_AVAILABLE ||
       exportLock.current ||
       loading ||
+      filteredLeads.length === 0 ||
       searchInput.trim() !== urlSearch
     ) {
       return
@@ -615,13 +618,20 @@ export default function LeadsPage() {
               !CSV_API_AVAILABLE ||
               exporting ||
               loading ||
+              filteredLeads.length === 0 ||
               searchInput.trim() !== urlSearch
             }
             aria-busy={exporting}
             title={
               !CSV_API_AVAILABLE
                 ? 'CSV export API integration is pending'
-                : 'Export leads matching the selected filters'
+                : loading
+                  ? 'Loading leads...'
+                  : exporting
+                    ? 'Exporting leads...'
+                    : filteredLeads.length === 0
+                      ? 'No leads available to export'
+                      : 'Export leads matching the selected filters'
             }
           >
             {exporting ? 'Exporting...' : 'Export CSV'}
@@ -663,7 +673,7 @@ export default function LeadsPage() {
         <article>
           <div className="lm-icon lm-red">
             <MetricIcon>
-              <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-1.22-.5-2-1-3-1.07-1.22.02-2.55 2-4 2.5 2 4.5 5 4.5 8 1.5-1 2.5-2 2.5-4 2 2 3 4.5 3 7a9 9 0 1 1-18 0c0-2.5 1.5-5 3.5-6.5-.5 3 0 5 2 5z" />
+              <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-1.22-.5-2.55 2-4 2.5 2.5 4.5 5 4.5 8 1.5-1 2.5-3 2.5-5a9 9 0 1 1-18 0c0-2.5 1.5-5 3.5-6.5-.5 3 0 5 2 5z" />
             </MetricIcon>
           </div>
 
