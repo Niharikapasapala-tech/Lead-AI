@@ -1,162 +1,318 @@
-
-import { useEffect, useState } from 'react'
-import { listLeads } from '../api/leadsService.js'
+import { useCallback, useEffect, useState } from 'react'
+import { toApiError } from '../api/apiErrors.js'
 import {
-  getCallbacks,
   addCallback,
+  deleteCallback,
+  getCallbacks,
+  updateCallback,
 } from '../api/callbacksService.js'
+import { listLeads } from '../api/leadsService.js'
+import ErrorMessage from '../components/ErrorMessage.jsx'
+import LoadingSpinner from '../components/LoadingSpinner.jsx'
+import Toast from '../components/Toast.jsx'
 import './CallbacksPage.css'
 
-const CONTACT_STORAGE_KEY = 'lead-pilot-contact-v1'
+const CALLBACK_STATUSES = [
+  'Scheduled',
+  'Continuing',
+  'Completed',
+  'Not Interested',
+]
 
-function readContactStorage() {
-  try {
-    return JSON.parse(
-      localStorage.getItem(CONTACT_STORAGE_KEY) || '{}'
-    )
-  } catch {
-    return {}
+const API_FIELD_NAMES = {
+  callback_date: 'date',
+  callback_time: 'time',
+  callback_reason: 'reason',
+  callback_status: 'status',
+}
+
+const CALLBACK_FORM_FIELDS = new Set([
+  'date',
+  'time',
+  'reason',
+  'description',
+  'status',
+])
+
+function describeFieldError(error) {
+  if (Array.isArray(error)) {
+    return error.map(describeFieldError).filter(Boolean).join(' ')
   }
+
+  if (typeof error === 'string') {
+    return error
+  }
+
+  if (error && typeof error === 'object') {
+    return Object.values(error).map(describeFieldError).filter(Boolean).join(' ')
+  }
+
+  return ''
+}
+
+function mapFieldErrors(fields) {
+  return Object.entries(fields).reduce((errors, [field, value]) => {
+    const formField = API_FIELD_NAMES[field] || field
+    if (CALLBACK_FORM_FIELDS.has(formField)) {
+      errors[formField] = describeFieldError(value)
+    }
+    return errors
+  }, {})
+}
+
+function getNonFieldErrorMessage(fields, apiError) {
+  const otherErrors = Object.entries(fields)
+    .filter(([field]) => !CALLBACK_FORM_FIELDS.has(API_FIELD_NAMES[field] || field))
+    .map(([, value]) => describeFieldError(value))
+    .filter(Boolean)
+
+  if (apiError.message !== 'Something went wrong') {
+    otherErrors.push(apiError.message)
+  }
+
+  return otherErrors.join(' ')
+}
+
+function today() {
+  const date = new Date()
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 function CallbacksPage() {
   const [customers, setCustomers] = useState([])
   const [selectedId, setSelectedId] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [errorMessage, setErrorMessage] = useState('')
+  const [fieldErrors, setFieldErrors] = useState({})
+  const [toastMessage, setToastMessage] = useState('')
+  const [toastVariant, setToastVariant] = useState('success')
 
   const [showForm, setShowForm] = useState(false)
-  const [contactDate, setContactDate] = useState(
-    new Date().toISOString().split('T')[0]
-  )
+  const [contactDate, setContactDate] = useState(today)
+  const [contactTime, setContactTime] = useState('10:00')
+  const [reason, setReason] = useState('')
   const [description, setDescription] = useState('')
-  const [newStatus, setNewStatus] = useState('Continuing')
+  const [newStatus, setNewStatus] = useState('Scheduled')
   const [saving, setSaving] = useState(false)
+  const [deletingId, setDeletingId] = useState(null)
+  const [editingCallbackId, setEditingCallbackId] = useState(null)
 
-  async function loadCustomers() {
+  const loadCustomers = useCallback(async () => {
     try {
       setLoading(true)
-      setError('')
+      setErrorMessage('')
 
       const result = await listLeads()
       const leads = result.items || []
-      const contactData = readContactStorage()
-
-      const eligibleLeads = leads.filter((lead) => {
-        const contact = contactData[String(lead.id)]
-        return Boolean(contact?.completedAt)
-      })
-
-      const eligibleCustomers = await Promise.all(
-        eligibleLeads.map(async (lead) => {
-          const records = await getCallbacks(lead.id)
-
-          const latestRecord = records[records.length - 1]
+      const leadCustomers = await Promise.all(
+        leads.map(async (lead) => {
+          const leadId = String(lead.id || lead.lead_code)
+          const contacts = await getCallbacks(leadId)
 
           return {
-            id: String(lead.id),
-            leadId: String(lead.id),
+            id: leadId,
+            leadId,
             name: lead.name,
             email: lead.email,
-            phone: lead.phone,
-            company: lead.company || '',
-            status: latestRecord?.status || 'Continuing',
-            contacts: records,
+            phone: lead.phone || lead.phone_number,
+            company: lead.company || lead.company_name || '',
+            status: contacts[contacts.length - 1]?.status || 'Scheduled',
+            contacts,
           }
         })
       )
 
-      setCustomers(eligibleCustomers)
-
-      setSelectedId((currentId) => {
-        if (
-          currentId &&
-          eligibleCustomers.some((customer) => customer.id === currentId)
-        ) {
-          return currentId
-        }
-
-        return eligibleCustomers[0]?.id || null
-      })
-    } catch (err) {
-      setError(err.message || 'Unable to load callback customers.')
+      setCustomers(leadCustomers)
+      setSelectedId((currentId) => (
+        currentId && leadCustomers.some((customer) => customer.id === currentId)
+          ? currentId
+          : leadCustomers[0]?.id || null
+      ))
+    } catch (error) {
+      setErrorMessage(toApiError(error).message)
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     loadCustomers()
-  }, [])
+  }, [loadCustomers])
+
+  useEffect(() => {
+    if (!toastMessage) return undefined
+
+    const timer = setTimeout(() => setToastMessage(''), 3000)
+    return () => clearTimeout(timer)
+  }, [toastMessage])
 
   const selectedCustomer = customers.find(
     (customer) => customer.id === selectedId
   )
 
-  async function handleAddCallback(event) {
-    event.preventDefault()
+  function resetForm() {
+    setContactDate(today())
+    setContactTime('10:00')
+    setReason('')
+    setDescription('')
+    setNewStatus('Scheduled')
+    setFieldErrors({})
+  }
 
-    if (
-      !description.trim() ||
-      !contactDate ||
-      !selectedCustomer ||
-      selectedCustomer.status !== 'Continuing'
-    ) {
+  function showToast(message, variant = 'success') {
+    setToastVariant(variant)
+    setToastMessage(message)
+  }
+
+  function clearFieldError(field) {
+    setFieldErrors((currentErrors) => {
+      if (!currentErrors[field]) return currentErrors
+
+      const nextErrors = { ...currentErrors }
+      delete nextErrors[field]
+      return nextErrors
+    })
+  }
+
+  function closeForm() {
+    setShowForm(false)
+    setEditingCallbackId(null)
+    resetForm()
+  }
+
+  function handleEditCallback(callback) {
+    setEditingCallbackId(callback.id)
+    setContactDate(callback.date || '')
+    setContactTime(callback.time ? callback.time.slice(0, 5) : '')
+    setReason(callback.reason || '')
+    setDescription(callback.description || '')
+    setNewStatus(callback.status || 'Scheduled')
+    setFieldErrors({})
+    setErrorMessage('')
+    setShowForm(true)
+  }
+
+  async function handleSaveCallback(event) {
+    event.preventDefault()
+    if (!selectedCustomer || saving) return
+
+    const validationErrors = {}
+    if (!reason.trim()) {
+      validationErrors.reason = 'This field is required.'
+    }
+    if (!contactDate) {
+      validationErrors.date = 'This field is required.'
+    }
+    if (Object.keys(validationErrors).length > 0) {
+      setFieldErrors(validationErrors)
       return
     }
 
-    const nextContactNumber = selectedCustomer.contacts.length + 1
-
-    const contactNames = [
-      'First', 'Second', 'Third', 'Fourth',
-      'Fifth', 'Sixth', 'Seventh', 'Eighth',
-      'Ninth', 'Tenth',
-    ]
-
-    const contactName =
-      contactNames[nextContactNumber - 1] ||
-      `${nextContactNumber}th`
+    setSaving(true)
+    setErrorMessage('')
+    setFieldErrors({})
 
     try {
-      setSaving(true)
-      setError('')
-
-      await addCallback(selectedCustomer.leadId, {
-        step: `${contactName} Contact`,
+      const callbackData = {
         date: contactDate,
+        time: contactTime,
+        reason,
         description: description.trim(),
         status: newStatus,
-      })
+      }
 
-      await loadCustomers()
+      if (editingCallbackId !== null) {
+        const updatedCallback = await updateCallback(
+          editingCallbackId,
+          callbackData
+        )
 
-      setDescription('')
-      setContactDate(new Date().toISOString().split('T')[0])
-      setNewStatus('Continuing')
-      setShowForm(false)
-    } catch (err) {
-      setError(err.message || 'Unable to save the callback.')
+        setCustomers((currentCustomers) => currentCustomers.map((customer) => {
+          if (customer.id !== selectedCustomer.id) return customer
+
+          const contacts = customer.contacts.map((contact) => (
+            String(contact.id) === String(updatedCallback.id)
+              ? updatedCallback
+              : contact
+          ))
+
+          return {
+            ...customer,
+            contacts,
+            status: contacts[contacts.length - 1]?.status || 'Scheduled',
+          }
+        }))
+        showToast('Callback updated successfully.')
+      } else {
+        await addCallback(selectedCustomer.leadId, callbackData)
+        showToast('Callback saved successfully.')
+      }
+
+      const shouldReload = editingCallbackId === null
+      closeForm()
+      if (shouldReload) await loadCustomers()
+    } catch (error) {
+      const apiError = toApiError(error)
+      const validationErrors = apiError.status === 400
+        ? mapFieldErrors(apiError.fields)
+        : {}
+      setFieldErrors(validationErrors)
+
+      const nonFieldError = apiError.status === 400
+        ? getNonFieldErrorMessage(apiError.fields, apiError)
+        : apiError.message
+      if (nonFieldError || Object.keys(validationErrors).length === 0) {
+        showToast(nonFieldError || apiError.message, 'error')
+      }
     } finally {
       setSaving(false)
     }
   }
 
+  async function handleDeleteCallback(callback) {
+    if (
+      deletingId !== null ||
+      !window.confirm('Delete this callback?')
+    ) {
+      return
+    }
+
+    setDeletingId(callback.id)
+    setErrorMessage('')
+
+    try {
+      await deleteCallback(callback.id)
+      showToast('Callback deleted successfully.')
+      if (String(editingCallbackId) === String(callback.id)) {
+        closeForm()
+      }
+      await loadCustomers()
+    } catch (error) {
+      setErrorMessage(toApiError(error).message)
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
   if (loading) {
-    return (
-      <div className="callbacks-page">
-        Loading callback customers...
-      </div>
-    )
+    return <LoadingSpinner message="Loading callback customers..." />
   }
 
   return (
     <div className="callbacks-page">
+      <Toast
+        message={toastMessage}
+        variant={toastVariant}
+        onClose={() => setToastMessage('')}
+      />
+
       <div className="callbacks-header">
         <div>
           <h1>Callbacks / Loopbacks</h1>
-          <p>
-            Track customer conversations and follow-up progress.
-          </p>
+          <p>Track customer conversations and follow-up progress.</p>
         </div>
 
         <span className="callbacks-total">
@@ -164,21 +320,13 @@ function CallbacksPage() {
         </span>
       </div>
 
-      {error && (
-        <p role="alert" className="callback-error">
-          {error}
-        </p>
-      )}
+      {errorMessage && <ErrorMessage message={errorMessage} />}
 
       <div className="callbacks-container">
         <aside className="callbacks-sidebar">
           <h2>Conversations</h2>
 
-          {customers.length === 0 && (
-            <p>
-              No customers have completed the Contact stage yet.
-            </p>
-          )}
+          {customers.length === 0 && !errorMessage && <p>No leads found.</p>}
 
           {customers.map((customer) => (
             <button
@@ -189,7 +337,7 @@ function CallbacksPage() {
               }`}
               onClick={() => {
                 setSelectedId(customer.id)
-                setShowForm(false)
+                closeForm()
               }}
             >
               <div className="callback-avatar">
@@ -198,9 +346,7 @@ function CallbacksPage() {
 
               <div className="callback-customer-info">
                 <strong>{customer.name}</strong>
-                <span>
-                  {customer.contacts.length} conversations
-                </span>
+                <span>{customer.contacts.length} callbacks</span>
                 <small>{customer.status}</small>
               </div>
             </button>
@@ -217,16 +363,15 @@ function CallbacksPage() {
 
                 <div>
                   <h2>{selectedCustomer.name}</h2>
+                  <p>{selectedCustomer.company}</p>
                   <p>{selectedCustomer.phone}</p>
                   <p>{selectedCustomer.email}</p>
-                  <small>
-                    Lead ID: {selectedCustomer.leadId}
-                  </small>
+                  <small>Lead ID: {selectedCustomer.leadId}</small>
                 </div>
 
                 <span
                   className={`conversation-status ${
-                    selectedCustomer.status === 'Continuing'
+                    ['Scheduled', 'Continuing'].includes(selectedCustomer.status)
                       ? 'ongoing'
                       : 'completed'
                   }`}
@@ -238,7 +383,7 @@ function CallbacksPage() {
               <div className="conversation-summary">
                 <div>
                   <strong>{selectedCustomer.contacts.length}</strong>
-                  <span>Total Contacts</span>
+                  <span>Total Callbacks</span>
                 </div>
 
                 <div>
@@ -249,103 +394,211 @@ function CallbacksPage() {
 
               <div className="callback-history-heading">
                 <h3>Conversation History</h3>
-
-                {selectedCustomer.status === 'Continuing' && (
-                  <button
-                    type="button"
-                    className="add-callback-button"
-                    onClick={() => setShowForm(!showForm)}
-                  >
-                    {showForm ? 'Cancel' : '+ Add Callback'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="add-callback-button"
+                  onClick={() => {
+                    if (showForm) {
+                      closeForm()
+                    } else {
+                      setEditingCallbackId(null)
+                      resetForm()
+                      setShowForm(true)
+                    }
+                  }}
+                >
+                  {showForm ? 'Cancel' : '+ Add Callback'}
+                </button>
               </div>
 
               {showForm && (
-                <form
-                  className="callback-form"
-                  onSubmit={handleAddCallback}
-                >
-                  <h3>Add New Conversation</h3>
+                <form className="callback-form" onSubmit={handleSaveCallback}>
+                  <h3>
+                    {editingCallbackId !== null ? 'Edit Callback' : 'Add New Callback'}
+                  </h3>
 
-                  <label>Customer Name</label>
+                  <label htmlFor="callback-customer">Customer Name</label>
                   <input
+                    id="callback-customer"
                     type="text"
                     value={selectedCustomer.name || ''}
                     disabled
                   />
 
-                  <label>Contact Date</label>
+                  <label htmlFor="callback-date">Callback Date</label>
                   <input
+                    id="callback-date"
                     type="date"
                     value={contactDate}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setContactDate(event.target.value)
-                    }
-                    required
+                      clearFieldError('date')
+                    }}
+                    aria-invalid={Boolean(fieldErrors.date)}
+                    aria-describedby={fieldErrors.date ? 'callback-date-error' : undefined}
                   />
+                  {fieldErrors.date && (
+                    <p id="callback-date-error" className="callback-field-error">
+                      {fieldErrors.date}
+                    </p>
+                  )}
 
-                  <label>Conversation Description</label>
+                  <label htmlFor="callback-time">Callback Time</label>
+                  <input
+                    id="callback-time"
+                    type="time"
+                    value={contactTime}
+                    onChange={(event) => {
+                      setContactTime(event.target.value)
+                      clearFieldError('time')
+                    }}
+                    aria-invalid={Boolean(fieldErrors.time)}
+                    aria-describedby={fieldErrors.time ? 'callback-time-error' : undefined}
+                  />
+                  {fieldErrors.time && (
+                    <p id="callback-time-error" className="callback-field-error">
+                      {fieldErrors.time}
+                    </p>
+                  )}
+
+                  <label htmlFor="callback-reason">Callback Reason</label>
+                  <input
+                    id="callback-reason"
+                    type="text"
+                    value={reason}
+                    onChange={(event) => {
+                      setReason(event.target.value)
+                      clearFieldError('reason')
+                    }}
+                    aria-invalid={Boolean(fieldErrors.reason)}
+                    aria-describedby={fieldErrors.reason ? 'callback-reason-error' : undefined}
+                  />
+                  {fieldErrors.reason && (
+                    <p id="callback-reason-error" className="callback-field-error">
+                      {fieldErrors.reason}
+                    </p>
+                  )}
+
+                  <label htmlFor="callback-description">
+                    Conversation Description
+                  </label>
                   <textarea
+                    id="callback-description"
                     value={description}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setDescription(event.target.value)
-                    }
+                      clearFieldError('description')
+                    }}
                     placeholder="Enter what happened during this conversation..."
-                    rows="4"
-                    required
-                  />
-
-                  <label>Customer Status</label>
-                  <select
-                    value={newStatus}
-                    onChange={(event) =>
-                      setNewStatus(event.target.value)
+                    rows={4}
+                    aria-invalid={Boolean(fieldErrors.description)}
+                    aria-describedby={
+                      fieldErrors.description
+                        ? 'callback-description-error'
+                        : undefined
                     }
-                  >
-                    <option value="Continuing">Continuing</option>
-                    <option value="Deal Completed">
-                      Deal Completed
-                    </option>
-                    <option value="Rejected">Rejected</option>
-                  </select>
+                  />
+                  {fieldErrors.description && (
+                    <p
+                      id="callback-description-error"
+                      className="callback-field-error"
+                    >
+                      {fieldErrors.description}
+                    </p>
+                  )}
 
-                  <button
-                    type="submit"
-                    className="save-callback-button"
-                    disabled={saving}
+                  <label htmlFor="callback-status">Customer Status</label>
+                  <select
+                    id="callback-status"
+                    value={newStatus}
+                    onChange={(event) => {
+                      setNewStatus(event.target.value)
+                      clearFieldError('status')
+                    }}
+                    aria-invalid={Boolean(fieldErrors.status)}
+                    aria-describedby={fieldErrors.status ? 'callback-status-error' : undefined}
                   >
-                    {saving ? 'Saving...' : 'Save Callback'}
-                  </button>
+                    {CALLBACK_STATUSES.map((status) => (
+                      <option key={status} value={status}>{status}</option>
+                    ))}
+                  </select>
+                  {fieldErrors.status && (
+                    <p id="callback-status-error" className="callback-field-error">
+                      {fieldErrors.status}
+                    </p>
+                  )}
+
+                  <div className="callback-form-actions">
+                    <button
+                      type="submit"
+                      className="save-callback-button"
+                      disabled={saving}
+                    >
+                      {saving
+                        ? 'Saving...'
+                        : editingCallbackId !== null
+                          ? 'Save Changes'
+                          : 'Save Callback'}
+                    </button>
+                    {editingCallbackId !== null && (
+                      <button
+                        type="button"
+                        className="cancel-callback-button"
+                        onClick={closeForm}
+                        disabled={saving}
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
                 </form>
               )}
 
               <div className="conversation-timeline">
                 {selectedCustomer.contacts.map((contact, index) => (
-                  <article
-                    className="conversation-item"
-                    key={contact.id}
-                  >
-                    <div className="timeline-number">
-                      {index + 1}
-                    </div>
+                  <article className="conversation-item" key={contact.id}>
+                    <div className="timeline-number">{index + 1}</div>
 
                     <div className="conversation-message">
                       <div className="message-heading">
-                        <strong>{contact.step}</strong>
-                        <time>{contact.date}</time>
+                        <strong>{contact.reason}</strong>
+                        <time>
+                          {contact.date}
+                          {contact.time ? ` at ${contact.time.slice(0, 5)}` : ''}
+                        </time>
                       </div>
 
                       <p>{contact.description}</p>
+                      <small className="callback-history-status">
+                        {contact.status}
+                      </small>
+                      <div className="callback-actions">
+                        <button
+                          type="button"
+                          className="edit-callback-button"
+                          onClick={() => handleEditCallback(contact)}
+                          disabled={deletingId !== null || saving}
+                          aria-label={`Edit callback ${contact.reason || ''}`}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="delete-callback-button"
+                          onClick={() => handleDeleteCallback(contact)}
+                          disabled={deletingId !== null || saving}
+                          aria-label={`Delete callback ${contact.reason || ''}`}
+                        >
+                          {deletingId === contact.id ? 'Deleting...' : 'Delete'}
+                        </button>
+                      </div>
                     </div>
                   </article>
                 ))}
               </div>
             </>
           ) : (
-            <p>
-              Select a customer to view their conversation history.
-            </p>
+            <p>Select a customer to view their conversation history.</p>
           )}
         </main>
       </div>
