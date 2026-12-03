@@ -172,6 +172,13 @@ HUGGINGFACE_EMBEDDING_MODEL = (
 )
 MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY")
 
+# RAG Document Chunking settings
+RAG_CHUNK_SIZE = int(os.getenv("RAG_CHUNK_SIZE", "1000"))
+RAG_CHUNK_OVERLAP = int(os.getenv("RAG_CHUNK_OVERLAP", "200"))
+RAG_LEAD_TOP_K = int(os.getenv("RAG_LEAD_TOP_K", "4"))
+RAG_DOCUMENT_TOP_K = int(os.getenv("RAG_DOCUMENT_TOP_K", "4"))
+RAG_DOCUMENT_COLLECTION = os.getenv("RAG_DOCUMENT_COLLECTION", "leadpilot_documents")
+
 # Tests must never touch the network or a shared Qdrant: force the offline
 # local embedder and the in-process in-memory Qdrant when running tests.
 import sys as _sys
@@ -269,6 +276,10 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+# Media files (user uploads)
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'media'
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
