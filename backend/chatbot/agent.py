@@ -12,6 +12,7 @@ from psycopg_pool import ConnectionPool
 
 from .tools import build_lead_tools
 from .rag import build_rag_context, ensure_user_indexed
+from .document_rag import build_document_context
 
 logger = logging.getLogger(__name__)
 
@@ -291,23 +292,20 @@ def create_lead_pilot_graph(
     `user_id` is the Clerk id of the signed-in user; it is used to build the
     read-only lead tools so the agent can only ever see that user's leads.
     """
-    llm = get_llm()
     tools = build_lead_tools(user_id) if user_id else []
 
-    # Bind tools to the primary model AND to each fallback model, then wrap the
-    # bound primary with the bound fallbacks. This way a rate-limited primary
-    # (429) automatically falls through to the next open-source model while
-    # still exposing the lead tools.
-    if tools:
-        primary = llm.bind_tools(tools)
-        fallbacks = [fb.bind_tools(tools) for fb in get_fallback_llms()]
-    else:
-        primary = llm
-        fallbacks = get_fallback_llms()
-
-    llm_with_tools = primary.with_fallbacks(fallbacks) if fallbacks else primary
+    def _build_llm_with_tools():
+        llm = get_llm()
+        if tools:
+            primary = llm.bind_tools(tools)
+            fallbacks = [fb.bind_tools(tools) for fb in get_fallback_llms()]
+        else:
+            primary = llm
+            fallbacks = get_fallback_llms()
+        return primary.with_fallbacks(fallbacks) if fallbacks else primary
 
     def call_model(state: MessagesState):
+        llm_with_tools = _build_llm_with_tools()
         system_message = SystemMessage(content=SYSTEM_PROMPT)
         # Prepend system message to state messages
         messages = [system_message] + list(state["messages"])
@@ -327,10 +325,15 @@ def create_lead_pilot_graph(
             rag_context = build_rag_context(user_id, query)
             if rag_context:
                 messages.insert(insert_at, SystemMessage(content=rag_context))
+                insert_at += 1
+            # RAG: retrieve the user's most relevant document chunks
+            doc_context = build_document_context(user_id, query)
+            if doc_context:
+                messages.insert(insert_at, SystemMessage(content=doc_context))
         # Trim history to limit tokens sent to the model (stored history unchanged).
         history_limit = getattr(settings, "CHATBOT_HISTORY_LIMIT", 30)
         messages = _trim_history(messages, history_limit)
-        response = llm_with_tools.invoke(messages)
+        response = _build_llm_with_tools().invoke(messages)
         return {"messages": [response]}
 
     workflow = StateGraph(MessagesState)

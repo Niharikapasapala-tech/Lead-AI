@@ -1,5 +1,6 @@
 import uuid
 from django.db import models
+from django.conf import settings
 
 
 class Conversation(models.Model):
@@ -110,3 +111,42 @@ class ChatMessage(models.Model):
 
     def __str__(self):
         return f"[{self.role}] {self.content[:30]}..."
+
+
+class UploadedDocument(models.Model):
+    """
+    Registry of user-uploaded documents for RAG.
+    Stores the original file under MEDIA_ROOT and extracted text for re-indexing.
+    """
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+    user_id = models.CharField(
+        max_length=255,
+        db_index=True,
+        help_text="Clerk user ID who owns this document",
+    )
+    filename = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=100, blank=True, default="")
+    file_path = models.CharField(
+        max_length=512,
+        help_text="Path relative to MEDIA_ROOT where the original file is stored",
+    )
+    text = models.TextField(
+        blank=True,
+        default="",
+        help_text="Extracted text content (truncated to MAX_TEXT_LEN)",
+    )
+    chunk_count = models.PositiveIntegerField(default=0)
+    is_indexed = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "chatbot_uploaded_documents"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.filename} ({self.id})"

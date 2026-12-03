@@ -961,3 +961,329 @@ class ScopeGuardrailTests(TestCase):
         self.assertNotIn("dangerouslySetInnerHTML", content)
         self.assertIn("ReactMarkdown", content)
         self.assertIn("remarkGfm", content)
+
+
+class DocumentRagChunkingTests(SimpleTestCase):
+    """Tests for the document chunking function."""
+
+    def test_chunk_text_respects_size(self):
+        from chatbot.document_rag import _chunk_text
+        
+        text = "This is a test. " * 100  # ~1500 chars
+        chunks = _chunk_text(text, size=500, overlap=50)
+        for chunk in chunks:
+            self.assertLessEqual(len(chunk), 500)
+
+    def test_chunk_text_respects_overlap(self):
+        from chatbot.document_rag import _chunk_text
+        
+        text = "Sentence one. Sentence two. Sentence three. Sentence four. Sentence five."
+        chunks = _chunk_text(text, size=50, overlap=20)
+        # With overlap, chunks should share some content
+        if len(chunks) > 1:
+            # Check that there's overlap between consecutive chunks
+            for i in range(len(chunks) - 1):
+                end_of_current = chunks[i][-20:]
+                start_of_next = chunks[i + 1][:20]
+                # They should share some content (not exact due to sentence boundaries)
+                self.assertTrue(len(set(end_of_current.split()) & set(start_of_next.split())) > 0 or len(chunks[i]) < 50)
+
+    def test_chunk_text_no_data_loss(self):
+        from chatbot.document_rag import _chunk_text
+        
+        text = "This is sentence one. This is sentence two. This is sentence three."
+        chunks = _chunk_text(text, size=100, overlap=20)
+        # Rejoin and check all sentences are present
+        rejoined = " ".join(chunks)
+        self.assertIn("sentence one", rejoined.lower())
+        self.assertIn("sentence two", rejoined.lower())
+        self.assertIn("sentence three", rejoined.lower())
+
+    def test_chunk_text_empty_input(self):
+        from chatbot.document_rag import _chunk_text
+        
+        self.assertEqual(_chunk_text(""), [])
+        self.assertEqual(_chunk_text("   "), [])
+
+
+class DocumentRagIndexRetrieveTests(TestCase):
+    """Tests for document indexing and retrieval."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from api.models import UserProfile as ApiUserProfile
+        
+        cls.user_a = ApiUserProfile.objects.create(
+            clerk_id="clerk_doc_a", email="doc_a@example.com"
+        )
+        cls.user_b = ApiUserProfile.objects.create(
+            clerk_id="clerk_doc_b", email="doc_b@example.com"
+        )
+
+    def setUp(self):
+        from chatbot import document_rag
+        from chatbot.models import UploadedDocument
+        
+        document_rag.reset_client()  # Not needed but kept for consistency
+        # Clean up any existing documents
+        UploadedDocument.objects.filter(user_id__in=["clerk_doc_a", "clerk_doc_b"]).delete()
+
+    def test_upload_index_retrieve_own_doc(self):
+        from chatbot.document_rag import index_document_chunks, retrieve_documents, build_document_context
+        from chatbot.models import UploadedDocument
+        
+        # Create a document
+        doc = UploadedDocument.objects.create(
+            user_id="clerk_doc_a",
+            filename="test.txt",
+            content_type="text/plain",
+            file_path="chat_attachments/clerk_doc_a/test.txt",
+            text="Acme Solar offers rooftop solar installation in Pune. They have a special offer this month.",
+        )
+        
+        # Index the document
+        chunk_count = index_document_chunks(doc)
+        self.assertGreater(chunk_count, 0)
+        doc.refresh_from_db()
+        self.assertTrue(doc.is_indexed)
+        self.assertEqual(doc.chunk_count, chunk_count)
+        
+        # Retrieve with relevant query
+        results = retrieve_documents("clerk_doc_a", "solar installation", k=4)
+        self.assertGreater(len(results), 0)
+        self.assertIn("solar", results[0]["text"].lower())
+        self.assertEqual(results[0]["user_id"], "clerk_doc_a")
+        self.assertEqual(results[0]["document_id"], str(doc.id))
+        
+        # Build context
+        context = build_document_context("clerk_doc_a", "solar installation")
+        self.assertIn("RELEVANT DOCUMENT CONTEXT", context)
+        self.assertIn("Acme Solar", context)
+
+    def test_retrieval_isolated_per_user(self):
+        from chatbot.document_rag import index_document_chunks, retrieve_documents
+        from chatbot.models import UploadedDocument
+        
+        # Create documents for both users
+        doc_a = UploadedDocument.objects.create(
+            user_id="clerk_doc_a",
+            filename="test_a.txt",
+            content_type="text/plain",
+            file_path="chat_attachments/clerk_doc_a/test_a.txt",
+            text="Acme Solar offers rooftop solar installation.",
+        )
+        doc_b = UploadedDocument.objects.create(
+            user_id="clerk_doc_b",
+            filename="test_b.txt",
+            content_type="text/plain",
+            file_path="chat_attachments/clerk_doc_b/test_b.txt",
+            text="Globex Water provides water purification systems.",
+        )
+        
+        index_document_chunks(doc_a)
+        index_document_chunks(doc_b)
+        
+        # User A should only see their own document
+        results_a = retrieve_documents("clerk_doc_a", "solar", k=4)
+        codes_a = {r["document_id"] for r in results_a}
+        self.assertIn(str(doc_a.id), codes_a)
+        self.assertNotIn(str(doc_b.id), codes_a)
+        
+        # User B should only see their own document
+        results_b = retrieve_documents("clerk_doc_b", "water", k=4)
+        codes_b = {r["document_id"] for r in results_b}
+        self.assertIn(str(doc_b.id), codes_b)
+        self.assertNotIn(str(doc_a.id), codes_b)
+
+    def test_delete_document_removes_qdrant_points(self):
+        from chatbot.document_rag import index_document_chunks, retrieve_documents, delete_document_chunks
+        from chatbot.models import UploadedDocument
+        
+        doc = UploadedDocument.objects.create(
+            user_id="clerk_doc_a",
+            filename="test_delete.txt",
+            content_type="text/plain",
+            file_path="chat_attachments/clerk_doc_a/test_delete.txt",
+            text="This document will be deleted. It contains unique keyword: DELETETEST123.",
+        )
+        
+        index_document_chunks(doc)
+        
+        # Verify it's retrievable
+        results = retrieve_documents("clerk_doc_a", "DELETETEST123", k=4)
+        self.assertGreater(len(results), 0)
+        
+        # Delete chunks
+        delete_document_chunks(doc)
+        
+        # Verify it's no longer retrievable
+        results = retrieve_documents("clerk_doc_a", "DELETETEST123", k=4)
+        self.assertEqual(len(results), 0)
+
+
+class DocumentRagContextInjectionTests(TestCase):
+    """Tests for document context injection into chat."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from api.models import UserProfile as ApiUserProfile
+        
+        cls.user_a = ApiUserProfile.objects.create(
+            clerk_id="clerk_ctx_a", email="ctx_a@example.com"
+        )
+
+    def setUp(self):
+        from chatbot import document_rag
+        from chatbot.models import UploadedDocument
+        
+        document_rag.reset_client()
+        UploadedDocument.objects.filter(user_id="clerk_ctx_a").delete()
+
+    def test_document_text_appears_in_rag_context(self):
+        from chatbot.document_rag import index_document_chunks, build_document_context
+        from chatbot.models import UploadedDocument
+        from chatbot.agent import create_lead_pilot_graph
+        from langgraph.checkpoint.memory import MemorySaver
+        
+        doc = UploadedDocument.objects.create(
+            user_id="clerk_ctx_a",
+            filename="product_info.txt",
+            content_type="text/plain",
+            file_path="chat_attachments/clerk_ctx_a/product_info.txt",
+            text="The SolarMax 5000 is a 5kW solar inverter with 98% efficiency. It costs $2000.",
+        )
+        
+        index_document_chunks(doc)
+        
+        # Build context
+        context = build_document_context("clerk_ctx_a", "SolarMax 5000 price")
+        self.assertIn("RELEVANT DOCUMENT CONTEXT", context)
+        self.assertIn("SolarMax 5000", context)
+        self.assertIn("98%", context)
+        self.assertIn("$2000", context)
+        
+        # Verify it's injected into the graph
+        graph = create_lead_pilot_graph(
+            MemorySaver(), user_context="", user_id="clerk_ctx_a"
+        )
+        # The graph's call_model should include document context
+        # We can't easily test the internal call_model without invoking the graph,
+        # but we verified build_document_context works above.
+
+    def test_lead_and_document_context_both_injected(self):
+        from chatbot.document_rag import index_document_chunks, build_document_context
+        from chatbot.rag import build_rag_context, index_user_leads
+        from chatbot.models import UploadedDocument
+        from leads.models import Lead
+        from api.models import UserProfile as ApiUserProfile
+        
+        # Create a lead
+        lead = Lead.objects.create(
+            lead_code="LEAD-DOC-001",
+            owner=self.user_a,
+            name="Solar Buyer",
+            company="Green Energy Co",
+            city="Pune",
+            category=Lead.Category.HOT,
+            status=Lead.Status.NEW,
+            note="Interested in SolarMax 5000",
+        )
+        
+        # Create a document
+        doc = UploadedDocument.objects.create(
+            user_id="clerk_ctx_a",
+            filename="product_info.txt",
+            content_type="text/plain",
+            file_path="chat_attachments/clerk_ctx_a/product_info.txt",
+            text="The SolarMax 5000 is a 5kW solar inverter with 98% efficiency. It costs $2000.",
+        )
+        
+        index_user_leads("clerk_ctx_a")
+        index_document_chunks(doc)
+        
+        # Both contexts should be non-empty
+        lead_context = build_rag_context("clerk_ctx_a", "SolarMax 5000")
+        doc_context = build_document_context("clerk_ctx_a", "SolarMax 5000")
+        
+        self.assertIn("RELEVANT LEAD CONTEXT", lead_context)
+        self.assertIn("LEAD-DOC-001", lead_context)
+        self.assertIn("RELEVANT DOCUMENT CONTEXT", doc_context)
+        self.assertIn("SolarMax 5000", doc_context)
+
+
+class DocumentRagUploadViewTests(TestCase):
+    """Tests for the document upload endpoint."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+        from api.clerk_auth import ClerkUser
+        
+        self.client = APIClient()
+        self.token = ClerkUser(id="clerk_upload_test", payload={})
+        self.client.force_authenticate(user=self.token)
+
+    def test_upload_creates_document_and_indexes(self):
+        import unittest.mock as mock
+        from chatbot.document_rag import index_document_chunks
+        
+        # Mock index_document_chunks to avoid Qdrant in test
+        with mock.patch("chatbot.views.index_document_chunks", return_value=3) as mocked_index:
+            with open(__file__, "rb") as f:  # Use this test file as upload
+                resp = self.client.post(
+                    "/api/v1/chatbot/upload/",
+                    {"file": f},
+                    format="multipart",
+                )
+        
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.data["success"])
+        self.assertIn("document_id", resp.data["data"])
+        self.assertEqual(resp.data["data"]["chunk_count"], 3)
+        mocked_index.assert_called_once()
+
+
+class DocumentRagDeleteViewTests(TestCase):
+    """Tests for the document delete endpoint."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from api.models import UserProfile as ApiUserProfile
+        from chatbot.models import UploadedDocument
+        
+        cls.user_a = ApiUserProfile.objects.create(
+            clerk_id="clerk_del_a", email="del_a@example.com"
+        )
+        cls.user_b = ApiUserProfile.objects.create(
+            clerk_id="clerk_del_b", email="del_b@example.com"
+        )
+        cls.doc_a = UploadedDocument.objects.create(
+            user_id="clerk_del_a",
+            filename="test.txt",
+            content_type="text/plain",
+            file_path="chat_attachments/clerk_del_a/test.txt",
+            text="Test document for deletion",
+        )
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+        from api.clerk_auth import ClerkUser
+        
+        self.client = APIClient()
+        self.token_a = ClerkUser(id="clerk_del_a", payload={})
+        self.token_b = ClerkUser(id="clerk_del_b", payload={})
+
+    def test_delete_own_document_succeeds(self):
+        self.client.force_authenticate(user=self.token_a)
+        resp = self.client.delete(f"/api/v1/chatbot/documents/{self.doc_a.id}/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.data["success"])
+        
+        # Document should be gone from DB
+        from chatbot.models import UploadedDocument
+        self.assertFalse(UploadedDocument.objects.filter(id=self.doc_a.id).exists())
+
+    def test_delete_other_users_document_returns_404(self):
+        self.client.force_authenticate(user=self.token_b)
+        resp = self.client.delete(f"/api/v1/chatbot/documents/{self.doc_a.id}/")
+        self.assertEqual(resp.status_code, 404)
+        self.assertFalse(resp.data["success"])

@@ -362,3 +362,19 @@ export async function listFollowUps(due) {
     results,
   }
 }
+
+// Get activity history for one lead.
+export async function getLeadActivities(id, page = 1) {
+  if (!id) {
+    throw new Error('Lead ID is required.')
+  }
+
+  const response = await api.get(
+    `/leads/${encodeURIComponent(id)}/activity/`,
+    {
+      params: { page },
+    }
+  )
+
+  return response.data
+}
