@@ -9,6 +9,7 @@ import {
 } from '../../api/leadsService.js'
 
 import LeadForm from './LeadForm.jsx'
+import LeadActivity from './LeadActivity.jsx'
 import LeadStatusChange from './LeadStatusChange.jsx'
 import ContactButtons from '../ContactButtons.jsx'
 import LoadingSpinner from '../LoadingSpinner.jsx'
@@ -397,7 +398,9 @@ export default function LeadDetails() {
           />
         </dl>
       </section>
-
+      <section className="lead-details-card">
+        <LeadActivity leadId={leadId} />
+      </section>
       {toast && (
         <div className="lead-details-toast" role="status">
           <span>{toast}</span>

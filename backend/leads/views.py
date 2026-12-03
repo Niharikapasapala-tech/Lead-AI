@@ -25,6 +25,15 @@ from .serializers import (
     LeadActivitySerializer,
     LeadSerializer,
 )
+from .serializers import CallbackSerializer, LeadActivitySerializer, LeadSerializer
+from datetime import date, timedelta
+from rest_framework.exceptions import APIException, AuthenticationFailed, ValidationError
+from closings.serializers import LeadClosingSerializer
+from .serializers import CallbackTransferSerializer
+from .services import transfer_callback
+
+from .models import Lead
+from .serializers import CallbackSerializer, LeadSerializer
 from .services import (
     next_lead_code,
     score_and_category,
@@ -529,6 +538,36 @@ class CallbackListCreateView(APIView):
             status=http_status.HTTP_201_CREATED,
         )
 
+    def get(self, request):
+        def parse_date(name):
+            value = request.query_params.get(name)
+            if not value:
+                return None
+            try:
+                return date.fromisoformat(value)
+            except ValueError as exc:
+                raise ValidationError({
+                    name: "Enter a valid date in YYYY-MM-DD format."
+                }) from exc
+
+        date_from = parse_date("date_from")
+        date_to = parse_date("date_to")
+
+        if date_from and date_to and date_from > date_to:
+            raise ValidationError({
+                "date_to": "Must be on or after date_from."
+            })
+
+        callbacks = list_callbacks_for_user(
+            request.user.id,
+            lead_id=request.query_params.get("lead_id"),
+            status=request.query_params.get("status"),
+            date_from=date_from,
+            date_to=date_to,
+        )
+        serializer = CallbackSerializer(callbacks, many=True)
+        return Response(serializer.data)
+
 
 class CallbackDetailView(APIView):
 
@@ -567,3 +606,35 @@ class CallbackDetailView(APIView):
         delete_callback(callback)
 
         return Response(status=http_status.HTTP_204_NO_CONTENT)
+
+    def get(self, request, callback_id):
+        callback = get_callback_for_user(
+            callback_id=callback_id,
+            user_id=request.user.id,
+        )
+        return Response(CallbackSerializer(callback).data)
+
+class CallbackTransferView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, callback_id):
+        callback = get_callback_for_user(
+            callback_id=callback_id,
+            user_id=request.user.id,
+        )
+
+        request_serializer = CallbackTransferSerializer(data=request.data)
+        request_serializer.is_valid(raise_exception=True)
+
+        callback, closing = transfer_callback(
+            callback=callback,
+            product=request_serializer.validated_data["product"],
+        )
+
+        return Response(
+            {
+                "callback": CallbackSerializer(callback).data,
+                "closing": LeadClosingSerializer(closing).data,
+            },
+            status=http_status.HTTP_200_OK,
+        )

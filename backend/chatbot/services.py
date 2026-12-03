@@ -4,8 +4,9 @@ from typing import Optional, Tuple
 from django.conf import settings
 from django.utils import timezone
 
-from .models import Conversation, ChatMessage, UserProfile
+from .models import Conversation, ChatMessage, UserProfile, UploadedDocument
 from .agent import execute_turn, extract_user_facts, stream_turn
+from .document_rag import index_unindexed_documents, delete_document_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,9 @@ def prepare_turn(
 
     Returns ``(conversation, user_context, llm_message)``.
     """
+    # Ensure any unindexed documents are indexed before retrieval
+    index_unindexed_documents(user_id)
+
     if conversation_id:
         try:
             conversation = Conversation.objects.get(id=conversation_id, user_id=user_id)
@@ -337,6 +341,32 @@ def delete_conversation(conversation: Conversation) -> None:
     # Delete the conversation (cascades to ChatMessage)
     conversation.delete()
     logger.info("Deleted conversation %s and cascaded messages", thread_id)
+
+
+def delete_document(document: UploadedDocument) -> None:
+    """
+    Delete an uploaded document: remove Qdrant chunks, delete file from disk, delete DB row.
+    """
+    # 1. Delete Qdrant chunks
+    try:
+        delete_document_chunks(document)
+    except Exception as e:
+        logger.warning("Failed to delete Qdrant chunks for document %s: %s", document.id, e)
+    
+    # 2. Delete file from disk
+    try:
+        from django.conf import settings
+        from pathlib import Path
+        file_path = Path(settings.MEDIA_ROOT) / document.file_path
+        if file_path.exists():
+            file_path.unlink()
+            logger.info("Deleted file %s for document %s", file_path, document.id)
+    except Exception as e:
+        logger.warning("Failed to delete file for document %s: %s", document.id, e)
+    
+    # 3. Delete DB row
+    document.delete()
+    logger.info("Deleted document %s", document.id)
 
 
 def _delete_checkpoint_rows_raw(thread_id: str) -> None:
