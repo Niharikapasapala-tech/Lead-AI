@@ -15,7 +15,6 @@ export function notifyLeadsChanged() {
 function mapToBackend(lead = {}) {
   const data = {}
 
-  // Copy only fields that were actually provided.
   const fieldMap = {
     name: 'name',
     email: 'email',
@@ -29,6 +28,7 @@ function mapToBackend(lead = {}) {
     note: 'note',
   }
 
+  // Copy only fields that were actually provided.
   Object.entries(fieldMap).forEach(([frontendKey, backendKey]) => {
     if (
       Object.prototype.hasOwnProperty.call(lead, frontendKey) &&
@@ -38,18 +38,21 @@ function mapToBackend(lead = {}) {
     }
   })
 
-  // Support both followUpAt and followUpDate.
-  if (
-    Object.prototype.hasOwnProperty.call(lead, 'followUpAt') ||
-    Object.prototype.hasOwnProperty.call(lead, 'followUpDate') ||
-    Object.prototype.hasOwnProperty.call(lead, 'follow_up_date')
-  ) {
-    const dateValue =
-      lead.followUpAt ??
-      lead.followUpDate ??
-      lead.follow_up_date
+  // Support followUpAt, followUpDate and follow_up_date.
+  const followUpFields = [
+    'followUpAt',
+    'followUpDate',
+    'follow_up_date',
+  ]
 
-    data.follow_up_date = formatDateForBackend(dateValue)
+  const providedFollowUpField = followUpFields.find((field) =>
+    Object.prototype.hasOwnProperty.call(lead, field)
+  )
+
+  if (providedFollowUpField) {
+    data.follow_up_date = formatDateForBackend(
+      lead[providedFollowUpField]
+    )
   }
 
   return data
@@ -57,9 +60,11 @@ function mapToBackend(lead = {}) {
 
 // Django DateField requires YYYY-MM-DD.
 function formatDateForBackend(value) {
-  if (!value) return null
+  if (value === null || value === undefined || value === '') {
+    return null
+  }
 
-  // Handle JavaScript Date objects without UTC date shifting.
+  // Handle JavaScript Date objects using local date values.
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) {
       throw new Error('Invalid follow-up date.')
@@ -74,9 +79,12 @@ function formatDateForBackend(value) {
 
   const dateString = String(value).trim()
 
-  // Already YYYY-MM-DD or an ISO date-time string.
-  if (/^\d{4}-\d{2}-\d{2}/.test(dateString)) {
-    return dateString.slice(0, 10)
+  // Support YYYY-MM-DD and ISO date-time strings.
+  const isoMatch = dateString.match(/^(\d{4})-(\d{2})-(\d{2})/)
+
+  if (isoMatch) {
+    const [, year, month, day] = isoMatch
+    return validateDateParts(year, month, day)
   }
 
   // Support DD/MM/YYYY.
@@ -86,92 +94,172 @@ function formatDateForBackend(value) {
 
   if (indianDateMatch) {
     const [, day, month, year] = indianDateMatch
-    return `${year}-${month}-${day}`
+    return validateDateParts(year, month, day)
   }
 
   throw new Error(
-    'Invalid follow-up date. Expected YYYY-MM-DD.'
+    'Invalid follow-up date. Expected YYYY-MM-DD or DD/MM/YYYY.'
   )
+}
+
+// Validate date parts and return YYYY-MM-DD.
+function validateDateParts(year, month, day) {
+  const yearNumber = Number(year)
+  const monthNumber = Number(month)
+  const dayNumber = Number(day)
+
+  const date = new Date(yearNumber, monthNumber - 1, dayNumber)
+
+  if (
+    date.getFullYear() !== yearNumber ||
+    date.getMonth() !== monthNumber - 1 ||
+    date.getDate() !== dayNumber
+  ) {
+    throw new Error('Invalid follow-up date.')
+  }
+
+  return `${year}-${month}-${day}`
 }
 
 // Convert Django response fields into frontend fields.
 function mapFromBackend(lead = {}) {
   return {
     ...lead,
-    id: lead.id || lead.lead_code,
-    notes: lead.note || '',
-    followUpAt: lead.follow_up_date || '',
-    createdAt: lead.created_at,
-    updatedAt: lead.updated_at,
+    id: lead.id ?? lead.lead_code,
+    notes: lead.note ?? lead.notes ?? '',
+    followUpAt:
+      lead.follow_up_date ??
+      lead.followUpAt ??
+      lead.followUpDate ??
+      '',
+    createdAt: lead.created_at ?? lead.createdAt ?? '',
+    updatedAt: lead.updated_at ?? lead.updatedAt ?? '',
   }
 }
-// Convert UI sort/filter values into Django query params.
+
+// Convert UI sort and filter values into Django query parameters.
 function buildListParams(params = {}) {
   const query = {}
+
   const sortMap = {
     Newest: '-created_at',
     Oldest: 'created_at',
     'Score: high to low': '-score',
     'Score: low to high': 'score',
   }
+
   const categories = ['Hot', 'Warm', 'Cold']
   const statuses = ['New', 'Contacted', 'Qualified', 'Won', 'Lost']
 
-  if (params.search) query.search = params.search
-  if (params.sort && sortMap[params.sort]) query.ordering = sortMap[params.sort]
-  if (categories.includes(params.filter)) query.category = params.filter
-  if (statuses.includes(params.filter)) query.status = params.filter
-  if (params.page) query.page = params.page
-  if (params.pageSize) query.page_size = params.pageSize
+  if (params.search) {
+    query.search = params.search
+  }
+
+  if (params.sort && sortMap[params.sort]) {
+    query.ordering = sortMap[params.sort]
+  }
+
+  if (categories.includes(params.filter)) {
+    query.category = params.filter
+  }
+
+  if (statuses.includes(params.filter)) {
+    query.status = params.filter
+  }
+
+  if (params.page) {
+    query.page = params.page
+  }
+
+  if (params.pageSize) {
+    query.page_size = params.pageSize
+  }
 
   return query
 }
+
+// Extract lead arrays from different API response formats.
 function extractLeads(responseData) {
-  if (Array.isArray(responseData)) return responseData
-  if (Array.isArray(responseData?.items)) return responseData.items
-  if (Array.isArray(responseData?.results)) return responseData.results
+  if (Array.isArray(responseData)) {
+    return responseData
+  }
+
+  if (Array.isArray(responseData?.items)) {
+    return responseData.items
+  }
+
+  if (Array.isArray(responseData?.results)) {
+    return responseData.results
+  }
+
   return []
 }
 
-// The backend only accepts page sizes of 10, 25 or 50.
+// Backend supports page sizes of 10, 25 or 50.
 const MAX_PAGE_SIZE = 50
 
-// Get leads. Callers that ask for more than MAX_PAGE_SIZE leads (or give no
-// page size) get every lead: the backend pages are fetched one by one.
-export async function listLeads(params = {}) {
-  const wantsAll = !params.pageSize || params.pageSize > MAX_PAGE_SIZE
+// Maximum CSV upload size: 1 MB.
+const MAX_CSV_FILE_SIZE = 1024 * 1024
 
+// Get leads.
+// If no page size is supplied, or the requested page size is above 50,
+// fetch all pages and return the complete lead list.
+export async function listLeads(params = {}) {
+  const wantsAll =
+    !params.pageSize || params.pageSize > MAX_PAGE_SIZE
+
+  // Fetch only the requested page.
   if (!wantsAll) {
-    const response = await api.get('/leads/', { params: buildListParams(params) })
+    const response = await api.get('/leads/', {
+      params: buildListParams(params),
+    })
+
     const responseData = response.data
     const leads = extractLeads(responseData)
 
     return {
       items: leads.map(mapFromBackend),
-      total: responseData?.total ?? responseData?.count ?? leads.length,
+      total:
+        responseData?.total ??
+        responseData?.count ??
+        leads.length,
     }
   }
 
-  const leads = []
+  // Fetch every page.
+  const allLeads = []
   let page = 1
   let total = 0
 
-  for (;;) {
+  while (true) {
     const response = await api.get('/leads/', {
-      params: buildListParams({ ...params, page, pageSize: MAX_PAGE_SIZE }),
+      params: buildListParams({
+        ...params,
+        page,
+        pageSize: MAX_PAGE_SIZE,
+      }),
     })
+
     const responseData = response.data
     const pageLeads = extractLeads(responseData)
 
-    leads.push(...pageLeads)
-    total = responseData?.total ?? responseData?.count ?? leads.length
+    allLeads.push(...pageLeads)
 
-    if (!responseData?.next || pageLeads.length === 0) break
+    total =
+      responseData?.total ??
+      responseData?.count ??
+      allLeads.length
+
+    // Stop when there is no next page or the current page is empty.
+    if (!responseData?.next || pageLeads.length === 0) {
+      break
+    }
+
     page += 1
   }
 
   return {
-    items: leads.map(mapFromBackend),
+    items: allLeads.map(mapFromBackend),
     total,
   }
 }
@@ -182,7 +270,9 @@ export async function getLead(id) {
     throw new Error('Lead ID is required.')
   }
 
-  const response = await api.get(`/leads/${id}/`)
+  const response = await api.get(
+    `/leads/${encodeURIComponent(id)}/`
+  )
 
   return mapFromBackend(response.data)
 }
@@ -202,7 +292,7 @@ export async function createLead(leadData) {
   return mapFromBackend(response.data)
 }
 
-// Update an existing lead.
+// Update an existing lead using PATCH.
 export async function updateLead(id, updates) {
   if (!id) {
     throw new Error('Lead ID is required.')
@@ -211,7 +301,7 @@ export async function updateLead(id, updates) {
   const payload = mapToBackend(updates)
 
   const response = await api.patch(
-    `/leads/${id}/`,
+    `/leads/${encodeURIComponent(id)}/`,
     payload
   )
 
@@ -226,13 +316,16 @@ export async function deleteLead(id) {
     throw new Error('Lead ID is required.')
   }
 
-  await api.delete(`/leads/${id}/`)
+  await api.delete(
+    `/leads/${encodeURIComponent(id)}/`
+  )
 
   notifyLeadsChanged()
 
   return true
 }
- // Change the status of a lead.
+
+// Change the status of a lead.
 export async function changeLeadStatus(id, status) {
   if (!id) {
     throw new Error('Lead ID is required.')
@@ -242,7 +335,10 @@ export async function changeLeadStatus(id, status) {
     throw new Error('Status is required.')
   }
 
-  const response = await api.post(`/leads/${id}/status/`, { status })
+  const response = await api.post(
+    `/leads/${encodeURIComponent(id)}/status/`,
+    { status }
+  )
 
   notifyLeadsChanged()
 
@@ -253,6 +349,160 @@ export async function changeLeadStatus(id, status) {
 // { total, hot, warm, cold, converted, conversion_rate, by_source }
 export async function getLeadStats() {
   const response = await api.get('/leads/stats/')
+
+  return response.data
+}
+
+// Get activity history for one lead.
+export async function getLeadActivities(id, page = 1) {
+  if (!id) {
+    throw new Error('Lead ID is required.')
+  }
+
+  const response = await api.get(
+    `/leads/${encodeURIComponent(id)}/activity/`,
+    {
+      params: { page },
+    }
+  )
+
+  return response.data
+}
+
+// CSV Import API.
+// POST /leads/import/
+// Expected response: { created, skipped, errors }
+export async function importLeadsCsv(file) {
+  if (!(file instanceof File)) {
+    throw new Error('Please select a CSV file.')
+  }
+
+  if (!file.name.toLowerCase().endsWith('.csv')) {
+    throw new Error('Only CSV files are allowed.')
+  }
+
+  if (file.size === 0) {
+    throw new Error('The selected CSV file is empty.')
+  }
+
+  if (file.size > MAX_CSV_FILE_SIZE) {
+    throw new Error('CSV file size must not exceed 1 MB.')
+  }
+
+  const formData = new FormData()
+
+  formData.append('file', file)
+
+  const response = await api.post(
+    '/leads/import/',
+    formData,
+    {
+      headers: {
+        'Content-Type': undefined,
+      },
+    }
+  )
+
+  const result = response.data
+
+  if (
+    !result ||
+    typeof result.created !== 'number' ||
+    typeof result.skipped !== 'number' ||
+    !Array.isArray(result.errors)
+  ) {
+    throw new Error('Unexpected CSV import response.')
+  }
+
+  // Refresh dashboard statistics after new leads are created.
+  if (result.created > 0) {
+    notifyLeadsChanged()
+  }
+
+  return result
+}
+
+// Build export filters without pagination.
+function buildExportParams(params = {}) {
+  const query = {}
+
+  const categories = ['Hot', 'Warm', 'Cold']
+
+  const statuses = [
+    'New',
+    'Contacted',
+    'Qualified',
+    'Won',
+    'Lost',
+  ]
+
+  const allowedOrdering = [
+    'created_at',
+    '-created_at',
+    'name',
+    '-name',
+    'score',
+    '-score',
+  ]
+
+  const sortMap = {
+    Newest: '-created_at',
+    Oldest: 'created_at',
+    'Score: high to low': '-score',
+    'Score: low to high': 'score',
+  }
+
+  if (params.search?.trim()) {
+    query.search = params.search.trim()
+  }
+
+  // Support existing frontend filter values.
+  if (categories.includes(params.filter)) {
+    query.category = params.filter
+  }
+
+  if (statuses.includes(params.filter)) {
+    query.status = params.filter
+  }
+
+  // Hot, Warm and Cold are backend categories.
+  if (categories.includes(params.status)) {
+    query.category = params.status
+  } else if (statuses.includes(params.status)) {
+    query.status = params.status
+  } else if (params.status === 'Converted') {
+    query.status = 'Won'
+  }
+
+  // Support explicit category filters.
+  if (categories.includes(params.category)) {
+    if (query.category && query.category !== params.category) {
+      throw new Error('Conflicting category filters.')
+    }
+
+    query.category = params.category
+  }
+
+  const ordering =
+    params.ordering ||
+    sortMap[params.sort] ||
+    '-created_at'
+
+  if (allowedOrdering.includes(ordering)) {
+    query.ordering = ordering
+  }
+
+  return query
+}
+
+// CSV Export API.
+// GET /leads/export/
+// Export all matching leads, not just the current page.
+export async function exportLeadsCsv(params = {}) {
+  const response = await api.get('/leads/export/', {
+    params: buildExportParams(params),
+    responseType: 'blob',
+  })
 
   return response.data
 }

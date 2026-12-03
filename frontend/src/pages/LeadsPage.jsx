@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import LeadDetails from '../components/leads/LeadDetails.jsx'
@@ -11,6 +11,8 @@ import {
   createLead,
   updateLead,
   deleteLead,
+  importLeadsCsv,
+  exportLeadsCsv,
 } from '../api/leadsService.js'
 
 import Toast from '../components/Toast.jsx'
@@ -21,6 +23,71 @@ import '../LeadsUi.css'
 const DEFAULT_PAGE = 1
 const DEFAULT_PAGE_SIZE = 10
 const DEFAULT_ORDERING = '-created_at'
+
+// Enable after the CSV backend is merged and verified.
+const CSV_API_AVAILABLE = false
+
+const LEAD_STATUSES = [
+  'All',
+  'New',
+  'Contacted',
+  'Qualified',
+  'Won',
+  'Lost',
+]
+
+const LEAD_CATEGORIES = [
+  'Hot',
+  'Warm',
+  'Cold',
+]
+
+function downloadCsv(blob) {
+  const now = new Date()
+
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = `leads-${year}-${month}-${day}.csv`
+
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+
+  setTimeout(() => {
+    URL.revokeObjectURL(url)
+  }, 1000)
+}
+
+async function getExportErrorMessage(error) {
+  const fallback =
+    error?.message || 'Unable to export leads. Please try again.'
+
+  let data = error?.response?.data
+
+  if (data instanceof Blob) {
+    try {
+      data = JSON.parse(await data.text())
+    } catch {
+      return fallback
+    }
+  }
+
+  if (typeof data?.detail === 'string') {
+    return data.detail
+  }
+
+  if (typeof data?.message === 'string') {
+    return data.message
+  }
+
+  return fallback
+}
 
 function MetricIcon({ children }) {
   return (
@@ -44,10 +111,31 @@ export default function LeadsPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  // Read filter values from URL
+  // Read filter values from URL.
   const urlSearch = searchParams.get('search') || ''
-  const status = searchParams.get('status') || 'All'
-  const category = searchParams.get('category') || ''
+
+  const requestedStatus =
+    searchParams.get('status') || 'All'
+
+  const requestedCategory =
+    searchParams.get('category') || ''
+
+  // Support older links containing category values
+  // in the status parameter.
+  const status =
+    requestedStatus === 'Converted'
+      ? 'Won'
+      : LEAD_STATUSES.includes(requestedStatus)
+        ? requestedStatus
+        : 'All'
+
+  const category =
+    LEAD_CATEGORIES.includes(requestedCategory)
+      ? requestedCategory
+      : LEAD_CATEGORIES.includes(requestedStatus)
+        ? requestedStatus
+        : ''
+
   const ordering =
     searchParams.get('ordering') || DEFAULT_ORDERING
 
@@ -71,21 +159,38 @@ export default function LeadsPage() {
   const [leads, setLeads] = useState([])
   const [loading, setLoading] = useState(true)
 
-  // Search input is separate to support debounce
+  // Search input is separate to support debounce.
   const [searchInput, setSearchInput] = useState(urlSearch)
 
   const [formOpen, setFormOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
+
+  const exportLock = useRef(false)
+
   const [editing, setEditing] = useState(null)
   const [viewing, setViewing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [toastMessage, setToastMessage] = useState('')
 
-  // Update URL parameters without removing existing filters
+  // Update URL parameters without removing existing filters.
   const updateFilters = (updates, options = {}) => {
     setSearchParams(
       (previousParams) => {
         const params = new URLSearchParams(previousParams)
+
+        // Normalize legacy status and category values.
+        if (LEAD_CATEGORIES.includes(params.get('status'))) {
+          if (!params.get('category')) {
+            params.set('category', params.get('status'))
+          }
+
+          params.delete('status')
+        }
+
+        if (params.get('status') === 'Converted') {
+          params.set('status', 'Won')
+        }
 
         Object.entries(updates).forEach(([key, value]) => {
           const isDefault =
@@ -113,7 +218,7 @@ export default function LeadsPage() {
     )
   }
 
-  // Load leads from API
+  // Load leads from API.
   const loadLeads = async () => {
     try {
       setLoading(true)
@@ -137,13 +242,13 @@ export default function LeadsPage() {
     loadLeads()
   }, [])
 
-  // Restore search input when URL changes
-  // Supports browser Back and Forward
+  // Restore search input when URL changes.
+  // Supports browser Back and Forward.
   useEffect(() => {
     setSearchInput(urlSearch)
   }, [urlSearch])
 
-  // Debounced search
+  // Debounced search.
   useEffect(() => {
     if (searchInput === urlSearch) return
 
@@ -160,7 +265,7 @@ export default function LeadsPage() {
     return () => clearTimeout(timer)
   }, [searchInput, urlSearch])
 
-  // Automatically hide notification after 3 seconds
+  // Automatically hide notification after 3 seconds.
   useEffect(() => {
     if (!toastMessage) return
 
@@ -171,18 +276,7 @@ export default function LeadsPage() {
     return () => clearTimeout(timer)
   }, [toastMessage])
 
-  // Available categories from existing lead records
-  const categories = useMemo(() => {
-    return [
-      ...new Set(
-        leads
-          .map((lead) => lead.category)
-          .filter(Boolean)
-      ),
-    ].sort()
-  }, [leads])
-
-  // Search, status, category and ordering
+  // Search, status, category and ordering.
   const filteredLeads = useMemo(() => {
     const query = urlSearch.trim().toLowerCase()
 
@@ -213,7 +307,7 @@ export default function LeadsPage() {
       )
     })
 
-    // Sort leads
+    // Sort leads.
     const sorted = [...result].sort((a, b) => {
       const descending = ordering.startsWith('-')
 
@@ -238,6 +332,9 @@ export default function LeadsPage() {
       } else if (field === 'name') {
         valueA = String(a.name || '').toLowerCase()
         valueB = String(b.name || '').toLowerCase()
+      } else if (field === 'score') {
+        valueA = Number(a.score || 0)
+        valueB = Number(b.score || 0)
       } else {
         return 0
       }
@@ -253,7 +350,7 @@ export default function LeadsPage() {
     return sorted
   }, [leads, urlSearch, status, category, ordering])
 
-  // Pagination
+  // Pagination.
   const totalPages = Math.max(
     1,
     Math.ceil(filteredLeads.length / pageSize)
@@ -270,9 +367,10 @@ export default function LeadsPage() {
     )
   }, [filteredLeads, currentPage, pageSize])
 
-  // Correct URL if current page becomes invalid
+  // Correct URL if current page becomes invalid.
+  // Wait until the leads have finished loading.
   useEffect(() => {
-    if (page > totalPages) {
+    if (!loading && page > totalPages) {
       updateFilters(
         {
           page: totalPages,
@@ -280,9 +378,9 @@ export default function LeadsPage() {
         { replace: true }
       )
     }
-  }, [page, totalPages])
+  }, [page, totalPages, loading])
 
-  // Add or update a lead
+  // Add or update a lead.
   const saveLead = async (values) => {
     try {
       if (editing) {
@@ -309,14 +407,14 @@ export default function LeadsPage() {
     }
   }
 
-  // Open edit form
+  // Open edit form.
   const openEdit = (lead) => {
     setViewing(null)
     setEditing(lead)
     setFormOpen(true)
   }
 
-  // Start validation for selected lead
+  // Start validation for selected lead.
   const handleStartValidation = (lead) => {
     if (!lead?.id) {
       setToastMessage(
@@ -332,7 +430,7 @@ export default function LeadsPage() {
     )
   }
 
-  // Delete a lead
+  // Delete a lead.
   const confirmDelete = async () => {
     if (!deleting) return
 
@@ -352,7 +450,7 @@ export default function LeadsPage() {
     }
   }
 
-  // Complete follow-up
+  // Complete follow-up.
   const completeFollowUp = async (lead) => {
     try {
       await updateLead(lead.id, {
@@ -367,7 +465,7 @@ export default function LeadsPage() {
     }
   }
 
-  // Request browser notifications
+  // Request browser notifications.
   const requestNotifications = async () => {
     if (
       'Notification' in window &&
@@ -377,27 +475,89 @@ export default function LeadsPage() {
     }
   }
 
-  // CSV import API integration is pending.
-  // Replace this handler when the backend API is available.
-  const handleImportCsv = async () => {
-    throw new Error(
-      'CSV import is not available yet. Backend integration is pending.'
-    )
+  // Import CSV using the authenticated API service.
+  const handleImportCsv = async (file) => {
+    if (!CSV_API_AVAILABLE) {
+      throw new Error(
+        'CSV import API integration is pending.'
+      )
+    }
+
+    const result = await importLeadsCsv(file)
+
+    // Refresh the leads list if new leads were created.
+    // The service also emits the leads:changed event.
+    if (result.created > 0) {
+      await loadLeads()
+    }
+
+    return result
   }
 
-  // Clear all filters
+  // Export all leads matching the selected filters.
+  const handleExportCsv = async () => {
+    if (
+      !CSV_API_AVAILABLE ||
+      exportLock.current ||
+      loading ||
+      searchInput.trim() !== urlSearch
+    ) {
+      return
+    }
+
+    exportLock.current = true
+    setExporting(true)
+
+    try {
+      const blob = await exportLeadsCsv({
+        search: urlSearch,
+        status,
+        category,
+        ordering,
+      })
+
+      if (!(blob instanceof Blob)) {
+        throw new Error(
+          'Invalid CSV export response.'
+        )
+      }
+
+      if (
+        !blob.type.toLowerCase().startsWith('text/csv')
+      ) {
+        throw new Error(
+          'The server did not return a CSV file.'
+        )
+      }
+
+      downloadCsv(blob)
+
+      setToastMessage(
+        'CSV exported successfully!'
+      )
+    } catch (error) {
+      const message = await getExportErrorMessage(error)
+
+      setToastMessage(message)
+    } finally {
+      exportLock.current = false
+      setExporting(false)
+    }
+  }
+
+  // Clear all filters.
   const clearFilters = () => {
     setSearchInput('')
     setSearchParams({})
   }
 
-  // Metrics
+  // Metrics use backend category values.
   const hot = leads.filter(
-    (lead) => lead.status === 'Hot'
+    (lead) => lead.category === 'Hot'
   ).length
 
   const warm = leads.filter(
-    (lead) => lead.status === 'Warm'
+    (lead) => lead.category === 'Warm'
   ).length
 
   const due = leads.filter(
@@ -450,10 +610,21 @@ export default function LeadsPage() {
           <button
             className="btn btn-ghost"
             type="button"
-            disabled
-            title="CSV export API integration is pending"
+            onClick={handleExportCsv}
+            disabled={
+              !CSV_API_AVAILABLE ||
+              exporting ||
+              loading ||
+              searchInput.trim() !== urlSearch
+            }
+            aria-busy={exporting}
+            title={
+              !CSV_API_AVAILABLE
+                ? 'CSV export API integration is pending'
+                : 'Export leads matching the selected filters'
+            }
           >
-            Export CSV
+            {exporting ? 'Exporting...' : 'Export CSV'}
           </button>
 
           <button
@@ -564,13 +735,7 @@ export default function LeadsPage() {
               }
               aria-label="Filter by lead status"
             >
-              {[
-                'All',
-                'Hot',
-                'Warm',
-                'Cold',
-                'Converted',
-              ].map((item) => (
+              {LEAD_STATUSES.map((item) => (
                 <option key={item} value={item}>
                   {item}
                 </option>
@@ -590,7 +755,7 @@ export default function LeadsPage() {
             >
               <option value="">All categories</option>
 
-              {categories.map((item) => (
+              {LEAD_CATEGORIES.map((item) => (
                 <option key={item} value={item}>
                   {item}
                 </option>
@@ -622,6 +787,14 @@ export default function LeadsPage() {
 
               <option value="-name">
                 Name Z-A
+              </option>
+
+              <option value="-score">
+                Highest score
+              </option>
+
+              <option value="score">
+                Lowest score
               </option>
             </select>
 
@@ -752,6 +925,7 @@ export default function LeadsPage() {
       {importOpen && (
         <ImportLeadsDialog
           onImport={handleImportCsv}
+          apiAvailable={CSV_API_AVAILABLE}
           onCancel={() => setImportOpen(false)}
         />
       )}

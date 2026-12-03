@@ -1,6 +1,8 @@
 import { useId, useRef, useState } from 'react'
 import LoadingSpinner from '../LoadingSpinner.jsx'
 import ErrorMessage from '../ErrorMessage.jsx'
+import { toApiError } from '../../api/apiErrors.js'
+
 import '../LoadingSpinner.css'
 import './ImportLeadsDialog.css'
 
@@ -14,7 +16,7 @@ const SAMPLE_CSV = [
   'Sample Lead Two,lead2@example.com,9000000002,XYZ Solutions,Referral,Bangalore,75000',
 ].join('\r\n')
 
-// Download sample CSV file
+// Download sample CSV file.
 function downloadSampleCsv() {
   const blob = new Blob([SAMPLE_CSV], {
     type: 'text/csv;charset=utf-8;',
@@ -33,7 +35,7 @@ function downloadSampleCsv() {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-// Validate selected CSV file
+// Validate selected CSV file.
 function validateFile(file) {
   if (!file) {
     return 'Please select a CSV file.'
@@ -54,6 +56,121 @@ function validateFile(file) {
   return ''
 }
 
+// Convert backend field names into readable labels.
+function formatFieldName(field) {
+  if (
+    field === 'detail' ||
+    field === 'non_field_errors'
+  ) {
+    return ''
+  }
+
+  const label = field.replace(/_/g, ' ')
+
+  return label.charAt(0).toUpperCase() + label.slice(1)
+}
+
+// Convert nested Django validation errors into readable text.
+function formatValidationErrors(value) {
+  if (typeof value === 'string') {
+    return value
+  }
+
+  if (Array.isArray(value)) {
+    return value
+      .map(formatValidationErrors)
+      .filter(Boolean)
+      .join('; ')
+  }
+
+  if (value && typeof value === 'object') {
+    return Object.entries(value)
+      .map(([field, messages]) => {
+        const label = formatFieldName(field)
+        const message = formatValidationErrors(messages)
+
+        if (!message) return ''
+
+        return label
+          ? `${label}: ${message}`
+          : message
+      })
+      .filter(Boolean)
+      .join('; ')
+  }
+
+  return value == null ? '' : String(value)
+}
+
+// Format individual CSV row errors.
+function formatRowError(item) {
+  if (typeof item === 'string') {
+    return item
+  }
+
+  if (!item || typeof item !== 'object') {
+    return 'Unknown validation error.'
+  }
+
+  return (
+    formatValidationErrors(item.errors) ||
+    formatValidationErrors(item.message) ||
+    formatValidationErrors(item.detail) ||
+    'Unable to import this row.'
+  )
+}
+
+// Extract API failures using the shared error utility.
+function getImportErrorMessage(error) {
+  const apiError = toApiError(error)
+  const data = error?.response?.data
+
+  // Preserve local validation and response format errors.
+  if (!error?.response && !error?.request) {
+    return (
+      error?.message ||
+      apiError.message ||
+      'Unable to import leads. Please try again.'
+    )
+  }
+
+  // Handle unexpected text or HTML responses.
+  if (typeof data === 'string' && data.trim()) {
+    return data.trim().startsWith('<')
+      ? 'The server returned an unexpected response.'
+      : data
+  }
+
+  // Preserve detailed backend error messages.
+  if (
+    typeof data?.detail === 'string' &&
+    data.detail.trim()
+  ) {
+    return apiError.message
+  }
+
+  if (data && typeof data === 'object') {
+    const message =
+      formatValidationErrors(data.detail) ||
+      formatValidationErrors(data.message) ||
+      formatValidationErrors(data.errors) ||
+      formatValidationErrors(apiError.fields) ||
+      (Array.isArray(data)
+        ? formatValidationErrors(data)
+        : '')
+
+    if (message) {
+      return message
+    }
+  }
+
+  return (
+    apiError.message ||
+    error?.message ||
+    'Unable to import leads. Please try again.'
+  )
+}
+
 export default function ImportLeadsDialog({
   onImport,
   onCancel,
@@ -61,6 +178,7 @@ export default function ImportLeadsDialog({
 }) {
   const inputId = useId()
   const titleId = useId()
+  const rowErrorsTitleId = useId()
 
   const [file, setFile] = useState(null)
   const [error, setError] = useState('')
@@ -73,7 +191,7 @@ export default function ImportLeadsDialog({
   const canImport =
     apiAvailable && typeof onImport === 'function'
 
-  // Handle CSV file selection
+  // Handle CSV file selection.
   const handleFileChange = (event) => {
     if (importLock.current) return
 
@@ -98,7 +216,7 @@ export default function ImportLeadsDialog({
     setFile(selectedFile)
   }
 
-  // Submit CSV import request
+  // Submit CSV import request.
   const handleImport = async (
     event,
     isRetry = false
@@ -137,19 +255,16 @@ export default function ImportLeadsDialog({
 
       if (
         !response ||
-        typeof response !== 'object' ||
-        Array.isArray(response)
+        typeof response.created !== 'number' ||
+        typeof response.skipped !== 'number' ||
+        !Array.isArray(response.errors)
       ) {
-        throw new Error('Unexpected import response.')
+        throw new Error('Unexpected CSV import response.')
       }
 
       setResult(response)
     } catch (err) {
-      setError(
-        err?.message ||
-          'Unable to import leads. Please try again.'
-      )
-
+      setError(getImportErrorMessage(err))
       setErrorType('api')
     } finally {
       importLock.current = false
@@ -157,7 +272,7 @@ export default function ImportLeadsDialog({
     }
   }
 
-  // Retry failed import request
+  // Retry failed import request.
   const handleRetry = () => {
     if (
       !canImport ||
@@ -181,7 +296,7 @@ export default function ImportLeadsDialog({
     }
   }
 
-  // Close import dialog
+  // Close import dialog.
   const handleClose = () => {
     if (
       !importing &&
@@ -373,6 +488,11 @@ export default function ImportLeadsDialog({
                   <li>
                     Use valid email and phone values.
                   </li>
+
+                  <li>
+                    Duplicate email addresses will
+                    be skipped.
+                  </li>
                 </ul>
               </div>
             </>
@@ -433,7 +553,7 @@ export default function ImportLeadsDialog({
               <div className="import-leads-summary">
                 <div className="import-result-created">
                   <strong>
-                    {result.created ?? '-'}
+                    {result.created}
                   </strong>
 
                   <span>Created</span>
@@ -441,7 +561,7 @@ export default function ImportLeadsDialog({
 
                 <div className="import-result-skipped">
                   <strong>
-                    {result.skipped ?? '-'}
+                    {result.skipped}
                   </strong>
 
                   <span>Skipped</span>
@@ -456,29 +576,89 @@ export default function ImportLeadsDialog({
                 </div>
               </div>
 
-              {/* Row-Level Errors */}
+              {/* Import Summary Message */}
+
+              {result.created > 0 && rowErrors.length === 0 && (
+                <p>
+                  Leads imported successfully.
+                </p>
+              )}
+
+              {result.created > 0 && rowErrors.length > 0 && (
+                <p>
+                  Valid leads were imported successfully.
+                  Review the reported row errors below.
+                </p>
+              )}
+
+              {result.created === 0 && rowErrors.length > 0 && (
+                <p>
+                  No leads were created.
+                  Correct the reported errors and
+                  import the file again.
+                </p>
+              )}
+
+              {result.created === 0 && rowErrors.length === 0 && (
+                <p>
+                  No leads were found to import.
+                </p>
+              )}
+
+              {/* Row-Level Errors Table */}
 
               {rowErrors.length > 0 && (
                 <div className="import-leads-row-errors">
-                  <h4>Row errors</h4>
+                  <h4 id={rowErrorsTitleId}>
+                    Row errors
+                  </h4>
 
-                  <ul>
-                    {rowErrors.map((item, index) => (
-                      <li key={index}>
-                        <strong>
-                          {item?.row != null
-                            ? `Row ${item.row}`
-                            : `Error ${index + 1}`}
-                          :
-                        </strong>{' '}
+                  <p className="import-row-errors-description">
+                    Review the following CSV rows and
+                    correct their validation errors.
+                  </p>
 
-                        {typeof item === 'string'
-                          ? item
-                          : item?.message ||
-                            JSON.stringify(item)}
-                      </li>
-                    ))}
-                  </ul>
+                  <div
+                    className="import-row-errors-table-wrapper"
+                    role="region"
+                    aria-labelledby={rowErrorsTitleId}
+                    tabIndex={0}
+                  >
+                    <table
+                      className="import-row-errors-table"
+                      aria-labelledby={rowErrorsTitleId}
+                    >
+                      <thead>
+                        <tr>
+                          <th scope="col">
+                            Row number
+                          </th>
+
+                          <th scope="col">
+                            Error message
+                          </th>
+                        </tr>
+                      </thead>
+
+                      <tbody>
+                        {rowErrors.map((item, index) => (
+                          <tr
+                            key={`${item?.row ?? 'unknown'}-${index}`}
+                          >
+                            <td className="import-error-row-number">
+                              {item?.row != null
+                                ? item.row
+                                : 'Unknown'}
+                            </td>
+
+                            <td className="import-error-row-message">
+                              {formatRowError(item)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
             </div>
