@@ -1,8 +1,7 @@
 
 import api from './apiClient'
 
-// Fired after any successful lead change (create, update, delete, status,
-// CSV import) so screens such as the dashboard can reload their numbers.
+// Notify screens after successful lead changes.
 export const LEADS_CHANGED_EVENT = 'leads:changed'
 
 export function notifyLeadsChanged() {
@@ -28,7 +27,6 @@ function mapToBackend(lead = {}) {
     note: 'note',
   }
 
-  // Copy only fields that were actually provided.
   Object.entries(fieldMap).forEach(([frontendKey, backendKey]) => {
     if (
       Object.prototype.hasOwnProperty.call(lead, frontendKey) &&
@@ -38,7 +36,6 @@ function mapToBackend(lead = {}) {
     }
   })
 
-  // Support followUpAt, followUpDate and follow_up_date.
   const followUpFields = [
     'followUpAt',
     'followUpDate',
@@ -64,7 +61,6 @@ function formatDateForBackend(value) {
     return null
   }
 
-  // Handle JavaScript Date objects using local date values.
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) {
       throw new Error('Invalid follow-up date.')
@@ -79,7 +75,6 @@ function formatDateForBackend(value) {
 
   const dateString = String(value).trim()
 
-  // Support YYYY-MM-DD and ISO date-time strings.
   const isoMatch = dateString.match(/^(\d{4})-(\d{2})-(\d{2})/)
 
   if (isoMatch) {
@@ -87,7 +82,6 @@ function formatDateForBackend(value) {
     return validateDateParts(year, month, day)
   }
 
-  // Support DD/MM/YYYY.
   const indianDateMatch = dateString.match(
     /^(\d{2})\/(\d{2})\/(\d{4})$/
   )
@@ -102,7 +96,6 @@ function formatDateForBackend(value) {
   )
 }
 
-// Validate date parts and return YYYY-MM-DD.
 function validateDateParts(year, month, day) {
   const yearNumber = Number(year)
   const monthNumber = Number(month)
@@ -202,13 +195,12 @@ const MAX_PAGE_SIZE = 50
 const MAX_CSV_FILE_SIZE = 1024 * 1024
 
 // Get leads.
-// If no page size is supplied, or the requested page size is above 50,
-// fetch all pages and return the complete lead list.
+// Fetch all pages when no page size is supplied
+// or when the requested page size exceeds 50.
 export async function listLeads(params = {}) {
   const wantsAll =
     !params.pageSize || params.pageSize > MAX_PAGE_SIZE
 
-  // Fetch only the requested page.
   if (!wantsAll) {
     const response = await api.get('/leads/', {
       params: buildListParams(params),
@@ -226,7 +218,6 @@ export async function listLeads(params = {}) {
     }
   }
 
-  // Fetch every page.
   const allLeads = []
   let page = 1
   let total = 0
@@ -250,7 +241,6 @@ export async function listLeads(params = {}) {
       responseData?.count ??
       allLeads.length
 
-    // Stop when there is no next page or the current page is empty.
     if (!responseData?.next || pageLeads.length === 0) {
       break
     }
@@ -345,12 +335,29 @@ export async function changeLeadStatus(id, status) {
   return mapFromBackend(response.data)
 }
 
-// Dashboard numbers: GET /leads/stats/ (returned as is).
-// { total, hot, warm, cold, converted, conversion_rate, by_source }
+// Dashboard statistics.
 export async function getLeadStats() {
   const response = await api.get('/leads/stats/')
 
   return response.data
+}
+
+// Dashboard follow-ups.
+// Retained from origin/development.
+export async function listFollowUps(due) {
+  const response = await api.get('/follow-ups/', {
+    params: { due },
+  })
+
+  const data = response.data
+  const results = Array.isArray(data?.results)
+    ? data.results
+    : []
+
+  return {
+    count: data?.count ?? results.length,
+    results,
+  }
 }
 
 // Get activity history for one lead.
@@ -456,7 +463,6 @@ function buildExportParams(params = {}) {
     query.search = params.search.trim()
   }
 
-  // Support existing frontend filter values.
   if (categories.includes(params.filter)) {
     query.category = params.filter
   }
