@@ -12,7 +12,7 @@ from pathlib import Path
 from django.conf import settings
 from qdrant_client import QdrantClient, models
 
-from .rag import embed_texts, get_client, reset_client as reset_rag_client
+from .rag import embed_query, embed_texts, get_client, reset_client as reset_rag_client
 
 logger = logging.getLogger(__name__)
 
@@ -251,3 +251,196 @@ def build_document_context(user_id: str, query: str, k: int = None) -> str:
         lines.append(f"- [{filename}] {text}")
 
     return "\n".join(lines)
+
+
+def _document_fallback_search(user_id: str, query: str, k: int) -> list:
+    """Owner-filtered keyword search over UploadedDocument.text when Qdrant is unavailable.
+
+    Returns structured results mirroring the Qdrant tool shape so the agent
+    can treat both sources uniformly.
+    """
+    from .models import UploadedDocument
+
+    if not user_id or not query:
+        return []
+
+    terms = [t for t in (query or "").split() if t]
+    if not terms:
+        return []
+
+    qs = UploadedDocument.objects.filter(user_id=user_id)
+    for term in terms:
+        qs = qs.filter(text__icontains=term)
+
+    docs = qs[:k]
+    results = []
+    for doc in docs:
+        text = doc.text or ""
+        # Find the first matching window around the first term
+        excerpt = text[:500]
+        for term in terms:
+            idx = text.lower().find(term.lower())
+            if idx >= 0:
+                start = max(0, idx - 100)
+                end = min(len(text), idx + 400)
+                excerpt = text[start:end]
+                break
+        results.append(
+            {
+                "id": f"doc:{doc.id}",
+                "score": None,
+                "payload": {
+                    "document_id": str(doc.id),
+                    "filename": doc.filename,
+                    "text": excerpt,
+                    "chunk_index": 0,
+                    "user_id": doc.user_id,
+                    "content_type": doc.content_type,
+                },
+                "filename": doc.filename,
+                "text": excerpt,
+                "document_id": str(doc.id),
+                "chunk_index": 0,
+                "source": "db_fallback",
+            }
+        )
+    return results
+
+
+def retrieve_documents_tool(user_id: str, query: str, k: int = None) -> list:
+    """Return structured document chunk matches for agentic retrieval.
+
+    Tries Qdrant semantic search first. On failure or empty results, falls
+    back to an owner-filtered keyword search over UploadedDocument.text in
+    PostgreSQL. Returns structured results with id, score, payload, filename,
+    text, document_id and chunk_index. Never raises.
+    """
+    if k is None:
+        k = getattr(settings, "RAG_DOCUMENT_TOP_K", 4)
+
+    if not user_id or not query:
+        return []
+
+    # 1. Qdrant semantic search
+    try:
+        client = get_client()
+        if client.collection_exists(DOCUMENT_COLLECTION):
+            flt = models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="user_id", match=models.MatchValue(value=user_id)
+                    )
+                ]
+            )
+            result = client.query_points(
+                collection_name=DOCUMENT_COLLECTION,
+                query=embed_query(query),
+                limit=k,
+                query_filter=flt,
+            )
+            qdrant_results = []
+            for point in result.points:
+                payload = point.payload or {}
+                qdrant_results.append(
+                    {
+                        "id": str(point.id),
+                        "score": getattr(point, "score", None),
+                        "payload": payload,
+                        "filename": payload.get("filename", "unknown"),
+                        "text": payload.get("text", "")[:500],
+                        "document_id": payload.get("document_id", ""),
+                        "chunk_index": payload.get("chunk_index", 0),
+                        "source": "qdrant",
+                    }
+                )
+            if qdrant_results:
+                return qdrant_results
+    except Exception as err:  # noqa: BLE001 - fall through to DB fallback
+        logger.warning(
+            "Document Qdrant retrieval failed for user %s: %s", user_id, err
+        )
+
+    # 2. PostgreSQL keyword fallback
+    try:
+        return _document_fallback_search(user_id, query, k)
+    except Exception as err:  # noqa: BLE001 - never break chat
+        logger.warning(
+            "Document DB fallback failed for user %s: %s", user_id, err
+        )
+        return []
+
+
+def _document_token_overlap_score(query: str, result: dict) -> int:
+    """Count shared tokens between query and document text (offline rerank)."""
+    query_tokens = set((query or "").lower().split())
+    if not query_tokens:
+        return 0
+    text = result.get("text", "") or ""
+    text_tokens = set(text.lower().split())
+    return len(query_tokens & text_tokens)
+
+
+def rerank_documents_tool(results: list, query: str, provider: str = None) -> list:
+    """Rerank document retrieval results in place by relevance to ``query``.
+
+    Default provider is local token-overlap. When ``provider="llm"``, attempts
+    an LLM-scored rerank and falls back to local on any error. Returns the
+    reordered list. Never raises.
+    """
+    if not results:
+        return results
+
+    provider = (
+        provider
+        or getattr(settings, "RAG_RERANK_PROVIDER", "local")
+        or "local"
+    )
+
+    if provider == "llm":
+        try:
+            return _llm_rerank_documents_tool(results, query)
+        except Exception as err:  # noqa: BLE001 - fall back to local
+            logger.warning("LLM document rerank failed, using local: %s", err)
+
+    for r in results:
+        r["_rerank_score"] = _document_token_overlap_score(query, r)
+
+    results.sort(key=lambda r: r.get("_rerank_score", 0), reverse=True)
+    return results
+
+
+def _llm_rerank_documents_tool(results: list, query: str) -> list:
+    """Rerank documents using the LLM (provider option). Falls back to local order."""
+    from .agent import get_llm_with_fallbacks
+
+    llm = get_llm_with_fallbacks()
+    items = []
+    for r in results:
+        items.append(
+            {"id": r.get("id"), "text": (r.get("text", "") or "")[:300]}
+        )
+
+    prompt = (
+        "Rerank the following document snippets by relevance to the query. "
+        "Return only the item ids in best-first order, comma-separated.\n"
+        f"QUERY: {query}\n"
+        "ITEMS:\n"
+    )
+    for it in items:
+        prompt += f"- {it['id']}: {it['text']}\n"
+
+    response = llm.invoke([
+        SystemMessage(content="You only output comma-separated item ids."),
+        HumanMessage(content=prompt),
+    ])
+    content = response.content
+    if isinstance(content, list):
+        content = "".join(
+            b.get("text", "") if isinstance(b, dict) else str(b)
+            for b in content
+        )
+    ordered_ids = [x.strip() for x in str(content).split(",") if x.strip()]
+    id_map = {r.get("id"): r for r in results}
+    ordered = [id_map[i] for i in ordered_ids if i in id_map]
+    remaining = [r for r in results if r.get("id") not in ordered_ids]
+    return ordered + remaining

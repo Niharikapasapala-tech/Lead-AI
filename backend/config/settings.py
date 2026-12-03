@@ -179,6 +179,22 @@ RAG_LEAD_TOP_K = int(os.getenv("RAG_LEAD_TOP_K", "4"))
 RAG_DOCUMENT_TOP_K = int(os.getenv("RAG_DOCUMENT_TOP_K", "4"))
 RAG_DOCUMENT_COLLECTION = os.getenv("RAG_DOCUMENT_COLLECTION", "leadpilot_documents")
 
+# Agentic RAG worker settings
+RAG_WORKER_MAX_ATTEMPTS = int(os.getenv("RAG_WORKER_MAX_ATTEMPTS", "3"))
+# Reranking: agent-controlled rerank_tool. Disabled by default.
+RAG_RERANK_ENABLED = os.getenv("RAG_RERANK_ENABLED", "false").lower() == "true"
+RAG_RERANK_PROVIDER = os.getenv("RAG_RERANK_PROVIDER", "local")
+RAG_RERANK_TOP_K = int(os.getenv("RAG_RERANK_TOP_K", "4"))
+# Intent classifier: keyword-only by default; optional cheap LLM classifier.
+RAG_CLASSIFY_WITH_LLM = os.getenv("RAG_CLASSIFY_WITH_LLM", "false").lower() == "true"
+
+# Evaluation trace (JSONL append-only, never breaks chat on failure).
+EVAL_TRACE_ENABLED = os.getenv("EVAL_TRACE_ENABLED", "true").lower() == "true"
+EVAL_TRACE_PATH = os.getenv("EVAL_TRACE_PATH", "")
+
+# Embedding cache (persists vectors so repeated queries skip AI calls).
+EMBEDDING_CACHE_PATH = os.getenv("EMBEDDING_CACHE_PATH", "")
+
 # Tests must never touch the network or a shared Qdrant: force the offline
 # local embedder and the in-process in-memory Qdrant when running tests.
 import sys as _sys
