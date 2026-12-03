@@ -1,6 +1,10 @@
 import json
 import logging
+import os
+import uuid
+from pathlib import Path
 
+from django.conf import settings
 from django.db.models import Count, Sum
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
@@ -19,7 +23,7 @@ from .lead_actions import (
     summarize_lead,
 )
 from .attachments import extract_text, UnsupportedAttachment
-from .models import ChatMessage, Conversation
+from .models import ChatMessage, Conversation, UploadedDocument
 from .serializers import (
     ChatSendMessageSerializer,
     ConversationCreateUpdateSerializer,
@@ -38,8 +42,10 @@ from .services import (
     DailyQuotaExceeded,
     enforce_daily_quota,
     delete_conversation,
+    delete_document,
 )
 from .throttling import AIChatThrottle, ConversationThrottle
+from .document_rag import index_document_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -579,14 +585,78 @@ class ChatAttachmentUploadView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Save file to MEDIA_ROOT
+        user_id = str(request.user.id)
+        media_root = Path(settings.MEDIA_ROOT)
+        user_dir = media_root / "chat_attachments" / user_id
+        user_dir.mkdir(parents=True, exist_ok=True)
+
+        # Generate unique filename to avoid collisions
+        file_ext = Path(upload.name).suffix
+        unique_filename = f"{uuid.uuid4().hex}{file_ext}"
+        file_path = user_dir / unique_filename
+
+        with open(file_path, "wb") as f:
+            f.write(upload.read())
+
+        # Create UploadedDocument record
+        relative_path = file_path.relative_to(media_root)
+        document = UploadedDocument.objects.create(
+            user_id=user_id,
+            filename=upload.name,
+            content_type=getattr(upload, "content_type", ""),
+            file_path=str(relative_path),
+            text=text,
+        )
+
+        # Index document chunks synchronously
+        try:
+            chunk_count = index_document_chunks(document)
+        except Exception as err:  # noqa: BLE001
+            logger.exception("Failed to index document %s: %s", document.id, err)
+            chunk_count = 0
+
         return Response(
             {
                 "success": True,
                 "data": {
+                    "document_id": str(document.id),
                     "filename": upload.name,
                     "content_type": getattr(upload, "content_type", ""),
                     "text": text,
+                    "chunk_count": chunk_count,
                 },
             },
+            status=status.HTTP_200_OK,
+        )
+
+
+class DocumentDeleteView(APIView):
+    """DELETE /api/v1/chatbot/documents/{document_id}/ — delete an uploaded document."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ConversationThrottle]
+
+    def delete(self, request, document_id):
+        user_id = str(request.user.id)
+        try:
+            document = UploadedDocument.objects.get(id=document_id, user_id=user_id)
+        except UploadedDocument.DoesNotExist:
+            return Response(
+                {"success": False, "message": "Document not found"},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        try:
+            delete_document(document)
+        except Exception as err:  # noqa: BLE001
+            logger.exception("Failed to delete document %s: %s", document_id, err)
+            return Response(
+                {"success": False, "message": "Failed to delete document"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        return Response(
+            {"success": True, "message": "Document deleted successfully"},
             status=status.HTTP_200_OK,
         )
