@@ -350,6 +350,19 @@ export async function getLeadStats() {
   return response.data
 }
 
+// Dashboard follow-ups: GET /follow-ups/?due=...
+// Returns { count, results }.
+export async function listFollowUps(due) {
+  const response = await api.get('/follow-ups/', { params: { due } })
+  const data = response.data
+  const results = Array.isArray(data?.results) ? data.results : []
+
+  return {
+    count: data?.count ?? results.length,
+    results,
+  }
+}
+
 // Get activity history for one lead.
 export async function getLeadActivities(id, page = 1) {
   if (!id) {
