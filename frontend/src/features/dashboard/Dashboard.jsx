@@ -13,19 +13,17 @@ import LeadFilterTabs from '../../components/LeadFilterTabs.jsx'
 import LeadScoreBar from '../../components/LeadScoreBar.jsx'
 import LeadSearchBox from '../../components/LeadSearchBox.jsx'
 import LeadSortSelect from '../../components/LeadSortSelect.jsx'
-import LeadStatsCards from '../../components/LeadStatsCards.jsx'
 import LeadStatusBadge from '../../components/LeadStatusBadge.jsx'
 import LeadTags from '../../components/LeadTags.jsx'
 import Pagination from '../../components/Pagination.jsx'
 import RowsPerPage from '../../components/RowsPerPage.jsx'
 import UserAvatar from '../../components/UserAvatar.jsx'
 
-import { demoFollowUps } from '../../data/demoLeads.js'
 import ErrorBoundary from '../../shared/ErrorBoundary.jsx'
 
 function Dashboard({
   api,
-  stats,
+  leadCount,
   searchQuery,
   activeFilter,
   sortBy,
@@ -40,19 +38,10 @@ function Dashboard({
   onPageChange,
   onRowsChange,
 }) {
-  const hasNoLeads = stats.total === 0
+  const hasNoLeads = leadCount === 0
 
   return (
     <>
-      {/* Lead statistics */}
-      <ErrorBoundary name="Lead stats">
-        <LeadStatsCards
-          total={stats.total}
-          hot={stats.hot}
-          converted={stats.converted}
-        />
-      </ErrorBoundary>
-
       <div className="dash-grid">
         {/* Leads section */}
         <section
@@ -221,21 +210,9 @@ function Dashboard({
             <h2 id="dash-followups-title">Follow-ups</h2>
 
             <div className="dash-stack">
-              {demoFollowUps.length > 0 ? (
-                demoFollowUps.map((item) => (
-                  <ErrorBoundary
-                    key={item.leadName}
-                    name="Follow-up"
-                  >
-                    <FollowUpReminder
-                      leadName={item.leadName}
-                      dueDate={item.dueDate}
-                    />
-                  </ErrorBoundary>
-                ))
-              ) : (
-                <p>No upcoming follow-ups.</p>
-              )}
+              <ErrorBoundary name="Follow-up">
+                 <FollowUpReminder />
+              </ErrorBoundary>
             </div>
           </section>
 

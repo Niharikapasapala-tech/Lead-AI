@@ -41,3 +41,55 @@
   cursor: pointer;
   color: #374151;
 }
+.follow-up-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.follow-up-tab {
+  padding: 8px 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #374151;
+  cursor: pointer;
+}
+
+.follow-up-tab.is-active {
+  border-color: #f97316;
+}
+
+.follow-up-count {
+  margin-left: 6px;
+  font-weight: 600;
+}
+
+.follow-up-count.is-overdue {
+  color: #dc2626;
+}
+
+.follow-up-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.follow-up-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.follow-up-item span {
+  display: block;
+  font-size: 14px;
+  color: #6b7280;
+}
+
+.follow-up-empty {
+  color: #6b7280;
+}

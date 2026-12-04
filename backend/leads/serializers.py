@@ -5,6 +5,8 @@ from rest_framework import serializers
 
 from .models import Callback, Lead
 
+from .models import Callback, Lead, LeadActivity
+
 
 class LeadSerializer(serializers.ModelSerializer):
 
@@ -126,6 +128,11 @@ class CallbackSerializer(serializers.ModelSerializer):
         required=False,
     )
 
+    callback_status = serializers.ChoiceField(
+    choices=["Scheduled", "Continuing", "Completed", "Not Interested"],
+    required=False,
+)
+
     class Meta:
         model = Callback
         fields = [
@@ -153,6 +160,7 @@ class CallbackSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+
     def validate(self, attrs):
         if self.instance is None:
             lead = attrs["lead"]
@@ -162,3 +170,12 @@ class CallbackSerializer(serializers.ModelSerializer):
             attrs.setdefault("company_name", lead.company or None)
             attrs.setdefault("callback_time", datetime.time(9, 0))
         return attrs
+
+class CallbackTransferSerializer(serializers.Serializer):
+    product = serializers.CharField(max_length=200, trim_whitespace=True)
+
+
+class LeadActivitySerializer(serializers.ModelSerializer):
+ class Meta:
+        model = LeadActivity
+        fields = ["id", "type", "message", "meta", "created_at"]

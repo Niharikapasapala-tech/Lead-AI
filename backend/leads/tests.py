@@ -1,6 +1,10 @@
+import csv
+import io
 
 from datetime import date, time, timedelta
 
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.template import response
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -8,7 +12,7 @@ from rest_framework.test import APIClient
 from api.clerk_auth import ClerkUser
 from api.models import UserProfile
 
-from .models import Callback, Lead
+from .models import Callback, Lead, LeadActivity
 
 
 class LeadApiTests(TestCase):
@@ -80,6 +84,16 @@ class LeadApiTests(TestCase):
             self.profile.pk,
         )
 
+        activity = LeadActivity.objects.get(
+            lead__lead_code=response.data["id"]
+        )
+        self.assertEqual(
+            LeadActivity.objects.filter(lead=activity.lead).count(),
+            1,
+        )
+        self.assertEqual(activity.type, LeadActivity.Type.LEAD_CREATED)
+        self.assertEqual(activity.message, "Lead created")
+
     def test_duplicate_email_returns_409(self):
         first_response = self.client.post(
             self.url,
@@ -145,6 +159,22 @@ class LeadApiTests(TestCase):
 
         self.assertEqual(response.status_code, 404)
 
+    def test_cannot_view_another_users_lead_activity(self):
+        other_profile = UserProfile.objects.create(
+            clerk_id="clerk-lead-user-2",
+            email="other-lead-user@example.com",
+        )
+        other_lead = self.create_lead(
+            lead_code="LEAD-0002",
+            owner=other_profile,
+        )
+
+        response = self.client.get(
+            f"{self.url}{other_lead.lead_code}/activity/"
+        )
+
+        self.assertEqual(response.status_code, 404)
+
     def test_status_can_move_from_new_to_contacted(self):
         lead = self.create_lead(lead_code="LEAD-0001")
 
@@ -158,6 +188,15 @@ class LeadApiTests(TestCase):
         lead.refresh_from_db()
         self.assertEqual(lead.status, "Contacted")
         self.assertEqual(response.data["status"], "Contacted")
+
+        activity = LeadActivity.objects.get(
+            lead=lead,
+            type=LeadActivity.Type.STATUS_CHANGED,
+        )
+        self.assertEqual(
+            activity.meta,
+            {"from": "New", "to": "Contacted"},
+        )
 
     def test_invalid_new_to_won_transition_returns_next_options(self):
         lead = self.create_lead(lead_code="LEAD-0001")
@@ -315,6 +354,15 @@ class CallbackApiTests(TestCase):
             format="json",
         )
 
+        activity = LeadActivity.objects.get(
+            lead=self.lead,
+            type=LeadActivity.Type.CALLBACK_ADDED,
+        )
+        self.assertEqual(
+            activity.message,
+            "Callback scheduled for 25 Nov 2026",
+        )
+
         self.assertEqual(response.status_code, 201)
         self.assertEqual(Callback.objects.count(), 1)
         self.assertEqual(
@@ -466,11 +514,12 @@ class CallbackApiTests(TestCase):
 
 
 class CallbackLeadCodeTests(TestCase):
-    """Frontend sends the lead code (LEAD-0001) and only the conversation fields."""
+    """Frontend sends the lead code and only the conversation fields."""
 
     def setUp(self):
         self.profile = UserProfile.objects.create(
-            clerk_id="clerk-user-2", email="u2@example.com"
+            clerk_id="clerk-user-2",
+            email="u2@example.com",
         )
         self.lead = Lead.objects.create(
             lead_code="LEAD-0050",
@@ -505,9 +554,13 @@ class CallbackLeadCodeTests(TestCase):
 
     def test_mark_transferred_to_closing(self):
         callback = Callback.objects.create(
-            lead=self.lead, name="Sita Devi", email="sita@example.com",
-            phone_number="9876543210", callback_date=date(2026, 11, 27),
-            callback_time=time(9, 0), callback_status="Deal Completed",
+            lead=self.lead,
+            name="Sita Devi",
+            email="sita@example.com",
+            phone_number="9876543210",
+            callback_date=date(2026, 11, 27),
+            callback_time=time(9, 0),
+            callback_status="Deal Completed",
         )
         response = self.client.patch(
             f"/api/v1/callbacks/{callback.callback_id}/",
@@ -519,11 +572,20 @@ class CallbackLeadCodeTests(TestCase):
         self.assertTrue(callback.transferred_to_closing)
 
     def test_unknown_lead_code_rejected(self):
-        response = self.client.post(
+        client = APIClient()
+        client.force_authenticate(
+            user=ClerkUser(
+                id="clerk-test-user",
+                payload={"sub": "clerk-test-user"},
+            )
+        )
+
+        response = client.post(
             "/api/v1/callbacks/",
             {"lead_id": "LEAD-9999", "callback_date": "2026-11-27"},
             format="json",
         )
+
         self.assertEqual(response.status_code, 400)
 
 
@@ -548,3 +610,234 @@ class NextLeadCodeTests(TestCase):
         )
 
         self.assertEqual(next_lead_code(), "LEAD-0008")
+
+    def test_activity_is_newest_first_and_paginated(self):
+        profile = UserProfile.objects.create(
+            clerk_id="clerk-activity",
+            email="activity@example.com",
+        )
+        lead = Lead.objects.create(
+            lead_code="LEAD-0001",
+            owner=profile,
+            name="Activity Lead",
+        )
+        older = LeadActivity.objects.create(
+            lead=lead,
+            type=LeadActivity.Type.LEAD_CREATED,
+            message="Older activity",
+        )
+        newer = LeadActivity.objects.create(
+            lead=lead,
+            type=LeadActivity.Type.LEAD_UPDATED,
+            message="Newer activity",
+        )
+
+        LeadActivity.objects.filter(pk=older.pk).update(
+            created_at=timezone.now() - timedelta(days=1)
+        )
+
+        client = APIClient()
+        client.force_authenticate(
+            user=ClerkUser(id=profile.clerk_id, payload={})
+        )
+        response = client.get(
+            f"/api/v1/leads/{lead.lead_code}/activity/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 2)
+        self.assertIn("next", response.data)
+        self.assertIn("previous", response.data)
+        self.assertIn("results", response.data)
+        self.assertEqual(
+            [item["id"] for item in response.data["results"]],
+            [newer.id, older.id],
+        )
+
+
+class LeadCreateAutoProfileTests(TestCase):
+    """Creating a lead auto-creates the api.UserProfile when it is missing."""
+
+    def test_create_lead_creates_profile_when_missing(self):
+        client = APIClient()
+        client.force_authenticate(
+            user=ClerkUser(
+                id="clerk-new-user",
+                payload={
+                    "sub": "clerk-new-user",
+                    "email": "new@example.com",
+                },
+            )
+        )
+        payload = {
+            "name": "New Lead",
+            "email": "lead@example.com",
+            "phone": "9000000000",
+            "source": "Website",
+        }
+        response = client.post("/api/v1/leads/", payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        profile = UserProfile.objects.get(clerk_id="clerk-new-user")
+        self.assertEqual(profile.email, "new@example.com")
+
+
+class LeadCsvImportExportTests(TestCase):
+
+    def setUp(self):
+        self.profile = UserProfile.objects.create(
+            clerk_id="clerk-csv-user",
+            email="csv-user@example.com",
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(
+            user=ClerkUser(
+                id=self.profile.clerk_id,
+                payload={"sub": self.profile.clerk_id},
+            )
+        )
+        self.url = "/api/v1/leads/"
+
+    def make_csv_upload(self, filename, content):
+        return SimpleUploadedFile(
+            filename,
+            content.encode("utf-8"),
+            content_type="text/csv",
+        )
+
+    def test_import_csv_creates_leads(self):
+        csv_content = (
+            "name,email,phone,company,source,city,budget\n"
+            "Ravi Kumar,ravi@example.com,9876543210,ABC,Website,Chennai,500000\n"
+        )
+
+        upload = self.make_csv_upload("leads.csv", csv_content)
+
+        response = self.client.post(
+            f"{self.url}import/",
+            {"file": upload},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.data["created"], 1)
+        self.assertEqual(response.data["skipped"], 0)
+
+        lead = Lead.objects.get(email="ravi@example.com")
+        self.assertEqual(lead.owner, self.profile)
+        self.assertEqual(lead.name, "Ravi Kumar")
+
+    def test_import_csv_skips_duplicate_email(self):
+        Lead.objects.create(
+            lead_code="LEAD-0090",
+            owner=self.profile,
+            name="Existing Lead",
+            email="ravi@example.com",
+        )
+
+        csv_content = (
+            "name,email,phone,company,source,city,budget\n"
+            "Ravi Kumar,ravi@example.com,9876543210,ABC,Website,Chennai,500000\n"
+        )
+
+        upload = self.make_csv_upload("leads.csv", csv_content)
+
+        response = self.client.post(
+            f"{self.url}import/",
+            {"file": upload},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.data["created"], 0)
+        self.assertEqual(response.data["skipped"], 1)
+        self.assertEqual(Lead.objects.count(), 1)
+
+    def test_import_csv_skips_invalid_phone(self):
+        csv_content = (
+            "name,email,phone,company,source,city,budget\n"
+            "Invalid Lead,invalid@example.com,12345,ABC,Website,Chennai,500000\n"
+        )
+
+        upload = self.make_csv_upload("leads.csv", csv_content)
+
+        response = self.client.post(
+            f"{self.url}import/",
+            {"file": upload},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.data["created"], 0)
+        self.assertEqual(response.data["skipped"], 1)
+        self.assertFalse(
+            Lead.objects.filter(email="invalid@example.com").exists()
+        )
+
+    def test_import_rejects_non_csv_file(self):
+        upload = self.make_csv_upload(
+            "leads.txt",
+            "name,email\nRavi,ravi@example.com",
+        )
+
+        response = self.client.post(
+            f"{self.url}import/",
+            {"file": upload},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_export_csv_contains_only_current_users_leads(self):
+        own_lead = Lead.objects.create(
+            lead_code="LEAD-0091",
+            owner=self.profile,
+            name="My Lead",
+            email="mine@example.com",
+            phone="9876543210",
+            company="My Company",
+            source="Website",
+            city="Chennai",
+            budget=500000,
+            tags=["Interested", "Software"],
+        )
+
+        other_profile = UserProfile.objects.create(
+            clerk_id="clerk-csv-other",
+            email="other@example.com",
+        )
+        Lead.objects.create(
+            lead_code="LEAD-0092",
+            owner=other_profile,
+            name="Other Lead",
+            email="other-lead@example.com",
+        )
+
+        response = self.client.get(f"{self.url}export/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/csv", response["Content-Type"])
+
+        content = response.content.decode("utf-8")
+        rows = list(csv.DictReader(io.StringIO(content)))
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], own_lead.name)
+        self.assertEqual(rows[0]["email"], own_lead.email)
+        self.assertNotIn("other-lead@example.com", content)
+        self.assertIn("id", rows[0])
+        self.assertIn("tags", rows[0])
+    def test_unknown_lead_code_rejected(self):
+        client = APIClient()
+        client.force_authenticate(
+            user=ClerkUser(
+                id="clerk-test-user",
+                payload={"sub": "clerk-test-user"},
+            )
+        )
+
+        response = client.post(
+            "/api/v1/callbacks/",
+            {"lead_id": "LEAD-9999", "callback_date": "2026-11-27"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)

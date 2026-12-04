@@ -1,17 +1,36 @@
 
+import csv
+import logging
 from datetime import timedelta
 
 from django.db.models import Count
+from django.http import HttpResponse
 from django.utils import timezone
 
 from rest_framework import status as http_status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, AuthenticationFailed
 from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from .activity import log_activity
+from .importer import import_leads
+from .models import Lead, LeadActivity
+from .serializers import (
+    CallbackSerializer,
+    LeadActivitySerializer,
+    LeadSerializer,
+)
+from .serializers import CallbackSerializer, LeadActivitySerializer, LeadSerializer
+from datetime import date, timedelta
+from rest_framework.exceptions import APIException, AuthenticationFailed, ValidationError
+from closings.serializers import LeadClosingSerializer
+from .serializers import CallbackTransferSerializer
+from .services import transfer_callback
 
 from .models import Lead
 from .serializers import CallbackSerializer, LeadSerializer
@@ -25,6 +44,8 @@ from .services import (
     list_callbacks_for_user,
     update_callback,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # Pagination
@@ -50,6 +71,10 @@ class LeadPagination(PageNumberPagination):
             return page_size
 
         return self.page_size
+
+
+class ActivityPagination(PageNumberPagination):
+    page_size = 20
 
 
 # Duplicate email exception
@@ -105,10 +130,36 @@ class LeadViewSet(viewsets.ModelViewSet):
 
         from api.models import UserProfile
 
-        return UserProfile.objects.get(
-            clerk_id=self.request.user.id
+        claims = getattr(self.request.user, "payload", {}) or {}
+        clerk_id = claims.get("sub") or self.request.user.id
+
+        profile = UserProfile.objects.filter(clerk_id=clerk_id).first()
+
+        if profile:
+            return profile
+
+        email = claims.get("email")
+
+        if not email:
+            raise AuthenticationFailed(
+                "Email not found in Clerk token. "
+                "Configure Clerk session claims."
+            )
+
+        profile, created = UserProfile.objects.get_or_create(
+            clerk_id=clerk_id,
+            defaults={
+                "email": email,
+                "full_name": claims.get("full_name") or "",
+            },
         )
 
+        if created:
+            logger.info("Created profile for Clerk user: %s", clerk_id)
+
+        return profile
+
+    # Get only the logged-in user's leads
     def get_queryset(self):
 
         qs = Lead.objects.filter(
@@ -142,27 +193,34 @@ class LeadViewSet(viewsets.ModelViewSet):
 
         score, category = score_and_category(data)
 
-        serializer.save(
+        lead = serializer.save(
             owner=owner,
             lead_code=next_lead_code(),
             score=score,
             category=category,
         )
 
+        log_activity(
+            lead,
+            LeadActivity.Type.LEAD_CREATED,
+            "Lead created",
+        )
+
     def perform_update(self, serializer):
 
-        changed_fields = set(serializer.validated_data.keys())
+        instance = serializer.instance
+
+        changed_fields = sorted(
+            field
+            for field, value in serializer.validated_data.items()
+            if getattr(instance, field) != value
+        )
 
         lead = serializer.save()
 
-        fields_to_recalculate = {
-            "email",
-            "phone",
-            "budget",
-            "source",
-        }
+        fields_to_recalculate = {"email", "phone", "budget", "source"}
 
-        if changed_fields.intersection(fields_to_recalculate):
+        if fields_to_recalculate.intersection(changed_fields):
 
             lead_data = {
                 "name": lead.name,
@@ -179,13 +237,117 @@ class LeadViewSet(viewsets.ModelViewSet):
             lead.score = score
             lead.category = category
 
-            lead.save(
-                update_fields=[
-                    "score",
-                    "category",
-                    "updated_at",
-                ]
+            lead.save(update_fields=["score", "category", "updated_at"])
+
+        if changed_fields:
+            log_activity(
+                lead,
+                LeadActivity.Type.LEAD_UPDATED,
+                f"Updated: {', '.join(changed_fields)}",
             )
+
+    # CSV Import API
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path="import",
+        parser_classes=[MultiPartParser],
+    )
+    def import_csv(self, request):
+
+        file = request.FILES.get("file")
+
+        if not file:
+            return Response(
+                {"detail": "CSV file is required."},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            owner = self.get_owner_profile()
+
+            result = import_leads(
+                file,
+                owner,
+                self.perform_create,
+            )
+
+            return Response(
+                result,
+                status=http_status.HTTP_200_OK,
+            )
+
+        except (ValueError, UnicodeDecodeError) as exc:
+            return Response(
+                {"detail": str(exc)},
+                status=http_status.HTTP_400_BAD_REQUEST,
+            )
+
+    # CSV Export API
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path="export",
+    )
+    def export(self, request):
+
+        qs = self.filter_queryset(self.get_queryset())
+
+        response = HttpResponse(content_type="text/csv")
+
+        response["Content-Disposition"] = (
+            'attachment; filename="leads.csv"'
+        )
+
+        writer = csv.writer(response)
+
+        columns = [
+            "id",
+            "name",
+            "email",
+            "phone",
+            "company",
+            "source",
+            "city",
+            "budget",
+            "status",
+            "score",
+            "category",
+            "tags",
+            "follow_up_date",
+            "created_at",
+        ]
+
+        writer.writerow(columns)
+
+        for lead in qs:
+
+            tags = getattr(lead, "tags", "")
+
+            if hasattr(tags, "all"):
+                tags = ",".join(str(tag) for tag in tags.all())
+
+            elif isinstance(tags, (list, tuple, set)):
+                tags = ",".join(str(tag) for tag in tags)
+
+            writer.writerow([
+                lead.pk,
+                lead.name,
+                lead.email,
+                lead.phone,
+                lead.company,
+                lead.source,
+                lead.city,
+                lead.budget,
+                lead.status,
+                lead.score,
+                lead.category,
+                tags or "",
+                lead.follow_up_date,
+                lead.created_at,
+            ])
+
+        return response
 
     @action(detail=True, methods=["post"])
     def status(self, request, id=None):
@@ -195,14 +357,12 @@ class LeadViewSet(viewsets.ModelViewSet):
         new_status = request.data.get("status")
 
         if not new_status:
-
             return Response(
                 {"detail": "Status is required."},
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
         if not can_move(lead.status, new_status):
-
             return Response(
                 {
                     "detail": (
@@ -216,6 +376,7 @@ class LeadViewSet(viewsets.ModelViewSet):
                 status=http_status.HTTP_400_BAD_REQUEST,
             )
 
+        previous_status = lead.status
         lead.status = new_status
 
         lead.save(
@@ -223,6 +384,13 @@ class LeadViewSet(viewsets.ModelViewSet):
                 "status",
                 "updated_at",
             ]
+        )
+
+        log_activity(
+            lead,
+            LeadActivity.Type.STATUS_CHANGED,
+            f"Status changed from {previous_status} to {new_status}",
+            **{"from": previous_status, "to": new_status},
         )
 
         return Response(
@@ -270,6 +438,24 @@ class LeadViewSet(viewsets.ModelViewSet):
             "by_source": by_source,
         })
 
+    @action(detail=True, methods=["get"])
+    def activity(self, request, id=None):
+
+        lead = self.get_object()
+        queryset = lead.activities.all()
+
+        paginator = ActivityPagination()
+
+        page = paginator.paginate_queryset(
+            queryset,
+            request,
+            view=self,
+        )
+
+        data = LeadActivitySerializer(page, many=True).data
+
+        return paginator.get_paginated_response(data)
+
 
 # Follow-ups API
 class FollowUpView(APIView):
@@ -290,26 +476,18 @@ class FollowUpView(APIView):
         )
 
         if due == "today":
-
-            qs = qs.filter(
-                follow_up_date=today
-            )
+            qs = qs.filter(follow_up_date=today)
 
         elif due == "overdue":
-
-            qs = qs.filter(
-                follow_up_date__lt=today
-            )
+            qs = qs.filter(follow_up_date__lt=today)
 
         elif due == "upcoming":
-
             qs = qs.filter(
                 follow_up_date__gte=today,
                 follow_up_date__lte=today + timedelta(days=7),
             )
 
         else:
-
             return Response(
                 {
                     "detail": (
@@ -339,11 +517,14 @@ class CallbackListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+
         callbacks = list_callbacks_for_user(request.user.id)
         serializer = CallbackSerializer(callbacks, many=True)
+
         return Response(serializer.data)
 
     def post(self, request):
+
         serializer = CallbackSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -357,21 +538,54 @@ class CallbackListCreateView(APIView):
             status=http_status.HTTP_201_CREATED,
         )
 
+    def get(self, request):
+        def parse_date(name):
+            value = request.query_params.get(name)
+            if not value:
+                return None
+            try:
+                return date.fromisoformat(value)
+            except ValueError as exc:
+                raise ValidationError({
+                    name: "Enter a valid date in YYYY-MM-DD format."
+                }) from exc
+
+        date_from = parse_date("date_from")
+        date_to = parse_date("date_to")
+
+        if date_from and date_to and date_from > date_to:
+            raise ValidationError({
+                "date_to": "Must be on or after date_from."
+            })
+
+        callbacks = list_callbacks_for_user(
+            request.user.id,
+            lead_id=request.query_params.get("lead_id"),
+            status=request.query_params.get("status"),
+            date_from=date_from,
+            date_to=date_to,
+        )
+        serializer = CallbackSerializer(callbacks, many=True)
+        return Response(serializer.data)
+
 
 class CallbackDetailView(APIView):
 
     permission_classes = [IsAuthenticated]
 
     def patch(self, request, callback_id):
+
         callback = get_callback_for_user(
             callback_id=callback_id,
             user_id=request.user.id,
         )
+
         serializer = CallbackSerializer(
             callback,
             data=request.data,
             partial=True,
         )
+
         serializer.is_valid(raise_exception=True)
 
         callback = update_callback(
@@ -383,9 +597,44 @@ class CallbackDetailView(APIView):
         return Response(CallbackSerializer(callback).data)
 
     def delete(self, request, callback_id):
+
         callback = get_callback_for_user(
             callback_id=callback_id,
             user_id=request.user.id,
         )
+
         delete_callback(callback)
+
         return Response(status=http_status.HTTP_204_NO_CONTENT)
+
+    def get(self, request, callback_id):
+        callback = get_callback_for_user(
+            callback_id=callback_id,
+            user_id=request.user.id,
+        )
+        return Response(CallbackSerializer(callback).data)
+
+class CallbackTransferView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, callback_id):
+        callback = get_callback_for_user(
+            callback_id=callback_id,
+            user_id=request.user.id,
+        )
+
+        request_serializer = CallbackTransferSerializer(data=request.data)
+        request_serializer.is_valid(raise_exception=True)
+
+        callback, closing = transfer_callback(
+            callback=callback,
+            product=request_serializer.validated_data["product"],
+        )
+
+        return Response(
+            {
+                "callback": CallbackSerializer(callback).data,
+                "closing": LeadClosingSerializer(closing).data,
+            },
+            status=http_status.HTTP_200_OK,
+        )
