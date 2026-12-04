@@ -269,7 +269,7 @@ class LeadClosingApiTests(TestCase):
             email="summary-other@example.com",
         )
         other_lead = Lead.objects.create(
-            lead_code="LEAD-SUMMARY-OTHER",
+            lead_code="LEAD-SUM-OTHER",
             owner=other_profile,
             name="Other User Summary Lead",
         )
@@ -337,7 +337,7 @@ class LeadClosingApiTests(TestCase):
         self.create_closing(deal_status="In Progress")
 
         lead2 = self.create_another_lead(
-            "LEAD-FILTER-WON", "Won Filter Lead"
+            "LEAD-FLT-WON", "Won Filter Lead"
         )
         won_closing = self.create_closing(
             lead=lead2,
@@ -360,7 +360,7 @@ class LeadClosingApiTests(TestCase):
         self.create_closing(billing_status="Pending")
 
         lead2 = self.create_another_lead(
-            "LEAD-FILTER-PAID", "Paid Filter Lead"
+            "LEAD-FLT-PAID", "Paid Filter Lead"
         )
         paid_closing = self.create_closing(
             lead=lead2,

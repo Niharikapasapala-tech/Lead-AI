@@ -13,6 +13,21 @@ jobs:
   backend:
     name: backend
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: leadpilot_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     defaults:
       run:
         working-directory: backend
@@ -38,10 +53,17 @@ jobs:
           DJANGO_DEBUG: "0"
           DJANGO_SECRET_KEY: "ci-dummy-secret-key-for-automated-checks-only-1234567890"
           DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+          DATABASE_HOST: "localhost"
+          DATABASE_PORT: "5432"
+          DATABASE_NAME: "leadpilot_ci"
+          DATABASE_USER: "postgres"
+          DATABASE_PASSWORD: "ci_test_password"
+          DATABASE_SSLMODE: "disable"
+          PGSSLMODE: "disable"
         run: |
           python manage.py check
           python manage.py makemigrations --check --dry-run
-          python manage.py test
+          python manage.py test --noinput
 
   frontend:
     name: frontend
@@ -69,6 +91,6 @@ jobs:
 
       - name: Build frontend
         env:
-          VITE_CLERK_PUBLISHABLE_KEY: "pk_test_xxx"
-          VITE_API_BASE_URL: "http://localhost:8000/api/v1"
+          VITE_CLERK_PUBLISHABLE_KEY: "pk_test_ZmluZXItYW50LTQwNDMuY2xlcmsuYWNjb3VudHMuZGV2JA"
+          VITE_API_BASE_URL: "https://finer-ant-4043.clerk.accounts.dev/"
         run: npm run build
