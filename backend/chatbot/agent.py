@@ -1,20 +1,36 @@
 import logging
 import re
+from typing import Annotated, TypedDict
 from urllib.parse import quote_plus
 
 from django.conf import settings
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.postgres import PostgresSaver
-from langgraph.graph import END, START, MessagesState, StateGraph
-from langgraph.prebuilt import ToolNode, tools_condition
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
 from psycopg_pool import ConnectionPool
 
 from .tools import build_lead_tools
-from .rag import build_rag_context, ensure_user_indexed
-from .document_rag import build_document_context
+from .rag import build_rag_context, ensure_user_indexed, retrieve_leads_tool
+from .document_rag import build_document_context, retrieve_documents_tool
+from .eval_trace import record_trace
 
 logger = logging.getLogger(__name__)
+
+
+class AgentState(TypedDict):
+    """LangGraph state for the multi-agent chatbot graph.
+
+    Extends AgentState with route/intent/trace fields so they survive
+    across node transitions.
+    """
+    messages: Annotated[list[AnyMessage], add_messages]
+    next: str
+    intent: str
+    route_reason: str
+    worker_results: list
+    rag_trace: dict
 
 # One module-level Postgres connection pool, opened lazily on first use and
 # reused across turns. A single PostgresSaver is built on top of it and its
@@ -95,6 +111,57 @@ _IN_SCOPE_KEYWORDS = re.compile(
     r")\b",
     re.IGNORECASE,
 )
+
+# Document/upload keywords used by the supervisor to route document queries.
+_DOCUMENT_KEYWORDS = re.compile(
+    r"\b("
+    r"file|files|upload|uploaded|pdf|docx|document|documents|proposal|"
+    r"contract|contracts|attachment|attachments|paper|papers|report|reports|"
+    r"spec|specs|specification|manual|guide|brochure|catalog|"
+    r"renewal|renew|page|section|chapter|clause|term|terms|"
+    r"price|pricing|quote|quotation|budget|amount|cost"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _classify_intent(message: str) -> tuple:
+    """Classify user message intent. Returns (intent, route_reason).
+
+    Intents: lead, document, mixed, general, ambiguous, out_of_scope.
+    """
+    text = (message or "").strip()
+    if not text:
+        return "general", "empty message"
+
+    has_lead = bool(_IN_SCOPE_KEYWORDS.search(text))
+    has_doc = bool(_DOCUMENT_KEYWORDS.search(text))
+
+    if not has_lead and not has_doc:
+        return "out_of_scope", "no sales or document keywords"
+
+    # Vague references without specific entities → ambiguous (clarification needed).
+    vague = re.search(
+        r"\b(that|this|it|those|these|them|what about|how about)\b", text, re.IGNORECASE
+    )
+    has_specific = bool(
+        re.search(
+            r"\b(lead|leads|document|file|upload|proposal|contract|follow.?up|"
+            r"budget|status|renewal|quote|invoice|account|contact)\b",
+            text,
+            re.IGNORECASE,
+        )
+    )
+    if vague and not has_specific:
+        return "ambiguous", "vague reference without specific entity"
+
+    if has_lead and has_doc:
+        return "mixed", "both lead and document keywords"
+    if has_doc:
+        return "document", "document keywords detected"
+    if has_lead:
+        return "lead", "lead/CRM keywords detected"
+    return "ambiguous", "unclear intent"
 
 
 def classify_in_scope(message: str) -> bool:
@@ -283,69 +350,289 @@ def create_lead_pilot_graph(
     user_id: str = "",
 ):
     """
-    Compiles a LangGraph StateGraph equipped with the PostgreSQL checkpointer.
+    Compiles a LangGraph StateGraph with a supervisor and agentic RAG workers.
 
-    `user_context` is cross-conversation memory for the logged-in user
-    (facts/preferences/summary) and is injected into every system prompt so
-    the assistant remembers the user across all conversations.
+    The supervisor classifies intent and routes to a specialist worker. Each
+    worker owns its retrieval tools, iterates until evidence is sufficient,
+    repeated, or exhausted, and stores results in state. The answer node
+    generates the final response from all collected evidence. All routes
+    converge at END.
 
-    `user_id` is the Clerk id of the signed-in user; it is used to build the
-    read-only lead tools so the agent can only ever see that user's leads.
+    `user_context` is cross-conversation memory injected into worker prompts.
+    `user_id` is the Clerk id; it scopes all lead tools and RAG retrieval.
     """
-    tools = build_lead_tools(user_id) if user_id else []
+    lead_tools = build_lead_tools(user_id) if user_id else []
+    max_attempts = int(getattr(settings, "RAG_WORKER_MAX_ATTEMPTS", 3))
 
-    def _build_llm_with_tools():
-        llm = get_llm()
-        if tools:
-            primary = llm.bind_tools(tools)
-            fallbacks = [fb.bind_tools(tools) for fb in get_fallback_llms()]
-        else:
-            primary = llm
-            fallbacks = get_fallback_llms()
-        return primary.with_fallbacks(fallbacks) if fallbacks else primary
-
-    def call_model(state: MessagesState):
-        llm_with_tools = _build_llm_with_tools()
-        system_message = SystemMessage(content=SYSTEM_PROMPT)
-        # Prepend system message to state messages
-        messages = [system_message] + list(state["messages"])
-        insert_at = 1
-        # Inject cross-conversation user memory right after the system prompt
-        if user_context:
-            messages.insert(
-                insert_at,
-                SystemMessage(
-                    content=f"USER MEMORY (remember across all conversations): {user_context}"
-                ),
+    def _format_lead_results(results: list) -> str:
+        if not results:
+            return "No matching leads found."
+        lines = []
+        for r in results:
+            lines.append(
+                f"- {r.get('lead_code')} | {r.get('name')} | "
+                f"{r.get('company')} | {r.get('status')} | "
+                f"{r.get('category')} | note: {r.get('note', '')}"
             )
-            insert_at += 1
-        # RAG: retrieve the user's most relevant leads for the latest message.
-        if user_id:
-            query = _last_human_text(state["messages"])
-            rag_context = build_rag_context(user_id, query)
-            if rag_context:
-                messages.insert(insert_at, SystemMessage(content=rag_context))
-                insert_at += 1
-            # RAG: retrieve the user's most relevant document chunks
-            doc_context = build_document_context(user_id, query)
-            if doc_context:
-                messages.insert(insert_at, SystemMessage(content=doc_context))
-        # Trim history to limit tokens sent to the model (stored history unchanged).
-        history_limit = getattr(settings, "CHATBOT_HISTORY_LIMIT", 30)
-        messages = _trim_history(messages, history_limit)
-        response = _build_llm_with_tools().invoke(messages)
-        return {"messages": [response]}
+        return "\n".join(lines)
 
-    workflow = StateGraph(MessagesState)
-    workflow.add_node("agent", call_model)
-    workflow.add_edge(START, "agent")
+    def _format_document_results(results: list) -> str:
+        if not results:
+            return "No matching document passages found."
+        lines = []
+        for r in results:
+            lines.append(
+                f"- [{r.get('filename', 'unknown')}] {r.get('text', '')[:300]}"
+            )
+        return "\n".join(lines)
 
-    if tools:
-        workflow.add_node("tools", ToolNode(tools))
-        workflow.add_conditional_edges("agent", tools_condition)
-        workflow.add_edge("tools", "agent")
-    else:
-        workflow.add_edge("agent", END)
+    def supervisor(state: AgentState):
+        messages = list(state.get("messages", []))
+        last_text = _last_human_text(messages)
+        intent, reason = _classify_intent(last_text)
+
+        trace = {
+            "intent": intent,
+            "route": "",
+            "route_reason": reason,
+            "iterations": [],
+        }
+
+        next_node = {
+            "out_of_scope": "scope_guard",
+            "document": "document_agent",
+            "lead": "lead_agent",
+            "mixed": "lead_agent",
+        }.get(intent, "answer")
+
+        return {
+            "next": next_node,
+            "intent": intent,
+            "route_reason": reason,
+            "rag_trace": trace,
+            "worker_results": [],
+        }
+
+    def route_supervisor(state: AgentState):
+        return state.get("next", "answer")
+
+    def lead_agent(state: AgentState):
+        """Retrieve leads iteratively; store results; route to answer (or document_agent for mixed)."""
+        messages = list(state.get("messages", []))
+        query = _last_human_text(messages)
+        trace = dict(state.get("rag_trace", {}))
+        iterations = list(trace.get("iterations", []))
+        worker_results = list(state.get("worker_results", []))
+
+        results = []
+        attempt = 0
+        while attempt < max_attempts:
+            attempt += 1
+            results = retrieve_leads_tool(user_id, query, k=4)
+            iterations.append(
+                {
+                    "attempt": attempt,
+                    "source": "leads",
+                    "query": query,
+                    "result_ids": [r.get("id") for r in results],
+                    "count": len(results),
+                    "sufficiency": "sufficient" if results else "insufficient",
+                }
+            )
+            if results:
+                break
+            query = f"{query} lead CRM status budget note"
+
+        worker_results.append(
+            {"worker": "lead_agent", "results": results, "iterations": iterations}
+        )
+        trace["iterations"] = iterations
+        trace["route"] = "lead_agent"
+
+        intent = state.get("intent", "lead")
+        if intent == "mixed":
+            return {
+                "worker_results": worker_results,
+                "rag_trace": trace,
+                "next": "document_agent",
+            }
+
+        return {
+            "worker_results": worker_results,
+            "rag_trace": trace,
+            "next": "answer",
+        }
+
+    def route_after_lead(state: AgentState):
+        return state.get("next", "answer")
+
+    def document_agent(state: AgentState):
+        """Retrieve documents iteratively (Qdrant -> DB fallback); store results; route to answer."""
+        messages = list(state.get("messages", []))
+        query = _last_human_text(messages)
+        trace = dict(state.get("rag_trace", {}))
+        iterations = list(trace.get("iterations", []))
+        worker_results = list(state.get("worker_results", []))
+
+        results = []
+        attempt = 0
+        while attempt < max_attempts:
+            attempt += 1
+            results = retrieve_documents_tool(user_id, query, k=4)
+            iterations.append(
+                {
+                    "attempt": attempt,
+                    "source": "documents",
+                    "query": query,
+                    "result_ids": [r.get("id") for r in results],
+                    "count": len(results),
+                    "sufficiency": "sufficient" if results else "insufficient",
+                    "fallback_path": results[0].get("source", "")
+                    if results
+                    else "",
+                }
+            )
+            if results:
+                break
+            query = f"{query} document file attachment content"
+
+        worker_results.append(
+            {"worker": "document_agent", "results": results, "iterations": iterations}
+        )
+        trace["iterations"] = iterations
+        trace["route"] = "document_agent"
+
+        return {
+            "worker_results": worker_results,
+            "rag_trace": trace,
+            "next": "answer",
+        }
+
+    def scope_guard(state: AgentState):
+        """Return out-of-scope refusal directly; no retrieval, no LLM."""
+        from langchain_core.messages import AIMessage
+
+        trace = dict(state.get("rag_trace", {}))
+        trace["route"] = "scope_guard"
+        trace["answer"] = OUT_OF_SCOPE_REPLY
+        return {
+            "messages": [AIMessage(content=OUT_OF_SCOPE_REPLY)],
+            "rag_trace": trace,
+            "next": "end",
+        }
+
+    def answer_node(state: AgentState):
+        """Generate the final answer from all collected worker evidence."""
+        from langchain_core.messages import AIMessage
+
+        messages = list(state.get("messages", []))
+        query = _last_human_text(messages)
+        trace = dict(state.get("rag_trace", {}))
+        worker_results = list(state.get("worker_results", []))
+        intent = state.get("intent", "general")
+
+        # Collect evidence from worker results
+        evidence_parts = []
+        citations = []
+        for wr in worker_results:
+            worker = wr.get("worker", "unknown")
+            results = wr.get("results", [])
+            if results:
+                evidence_parts.append(f"=== {worker} evidence ===")
+                if worker == "lead_agent":
+                    evidence_parts.append(_format_lead_results(results))
+                    for r in results:
+                        citations.append(
+                            f"lead:{r.get('lead_code')} ({r.get('company','')})"
+                        )
+                elif worker == "document_agent":
+                    evidence_parts.append(_format_document_results(results))
+                    for r in results:
+                        citations.append(
+                            f"document:{r.get('filename','unknown')}"
+                        )
+
+        evidence = "\n".join(evidence_parts) if evidence_parts else "No evidence retrieved."
+
+        if intent == "ambiguous":
+            content = (
+                "I'm not sure what you'd like me to look up. Could you clarify "
+                "whether you're asking about a specific lead, an uploaded "
+                "document, or something else?"
+            )
+        elif intent == "general":
+            content = (
+                "I'm Lead Pilot AI, focused on your sales leads and outreach. "
+                "I can help with lead lookups, follow-ups, pipeline stats, and "
+                "uploaded sales documents. What would you like to work on?"
+            )
+        else:
+            # Lead, document, or mixed: generate final answer from combined evidence
+            try:
+                llm = get_llm_with_fallbacks()
+                prompt = (
+                    "You are Lead Pilot AI. Answer the user's question using "
+                    "the evidence below. Cite sources for specific facts. "
+                    "If evidence is insufficient, say what is missing.\n\n"
+                    f"USER MEMORY: {user_context}\n\n"
+                    f"USER QUESTION: {query}\n\n"
+                    f"EVIDENCE:\n{evidence}\n\n"
+                    "ANSWER:"
+                )
+                response = llm.invoke([
+                    SystemMessage(content="You are a helpful sales assistant."),
+                    HumanMessage(content=prompt),
+                ])
+                content = response.content
+                if isinstance(content, list):
+                    content = "".join(
+                        b.get("text", "") if isinstance(b, dict) else str(b)
+                        for b in content
+                    )
+            except Exception as err:  # noqa: BLE001
+                logger.warning("Answer node LLM failed: %s", err)
+                content = "I couldn't generate an answer right now. Please try again."
+
+        trace["route"] = trace.get("route") or "answer"
+        trace["answer"] = content
+        trace["citations"] = citations
+
+        return {
+            "messages": [AIMessage(content=content)],
+            "rag_trace": trace,
+            "next": "end",
+        }
+
+    def route_to_end(state: AgentState):
+        return state.get("next", "end")
+
+    workflow = StateGraph(AgentState)
+    workflow.add_node("supervisor", supervisor)
+    workflow.add_node("lead_agent", lead_agent)
+    workflow.add_node("document_agent", document_agent)
+    workflow.add_node("scope_guard", scope_guard)
+    workflow.add_node("answer", answer_node)
+
+    workflow.add_edge(START, "supervisor")
+    workflow.add_conditional_edges(
+        "supervisor", route_supervisor,
+        {
+            "lead_agent": "lead_agent",
+            "document_agent": "document_agent",
+            "scope_guard": "scope_guard",
+            "answer": "answer",
+        },
+    )
+    workflow.add_conditional_edges(
+        "lead_agent", route_after_lead,
+        {
+            "document_agent": "document_agent",
+            "answer": "answer",
+        },
+    )
+    workflow.add_edge("document_agent", "answer")
+    workflow.add_edge("scope_guard", END)
+    workflow.add_edge("answer", END)
 
     return workflow.compile(checkpointer=checkpointer)
 
@@ -372,6 +659,21 @@ def execute_turn(
     model_name = getattr(settings, "OPENROUTER_MODEL", "") or ""
     # Guardrail: refuse off-topic / injection prompts before any generation.
     if not classify_in_scope(message):
+        record_trace(
+            thread_id,
+            user_id,
+            {
+                "intent": "out_of_scope",
+                "route": "scope_guard",
+                "route_reason": "out of scope keywords",
+                "iterations": [],
+                "answer": OUT_OF_SCOPE_REPLY,
+                "latency_ms": 0,
+                "prompt_tokens": None,
+                "completion_tokens": None,
+                "model": model_name,
+            },
+        )
         if response_usage is not None:
             response_usage["model"] = model_name
             response_usage["prompt_tokens"] = None
@@ -395,6 +697,19 @@ def execute_turn(
         config=config,
     )
     elapsed_ms = int((time.perf_counter() - started) * 1000)
+
+    rag_trace = result.get("rag_trace", {}) if isinstance(result, dict) else {}
+    record_trace(
+        thread_id,
+        user_id,
+        {
+            **rag_trace,
+            "latency_ms": elapsed_ms,
+            "prompt_tokens": None,
+            "completion_tokens": None,
+            "model": model_name,
+        },
+    )
 
     last_message = result["messages"][-1]
     if response_usage is not None:
@@ -439,6 +754,21 @@ def stream_turn(
     model_name = getattr(settings, "OPENROUTER_MODEL", "") or ""
     # Guardrail: refuse off-topic / injection prompts before any generation.
     if not classify_in_scope(message):
+        record_trace(
+            thread_id,
+            user_id,
+            {
+                "intent": "out_of_scope",
+                "route": "scope_guard",
+                "route_reason": "out of scope keywords",
+                "iterations": [],
+                "answer": OUT_OF_SCOPE_REPLY,
+                "latency_ms": 0,
+                "prompt_tokens": None,
+                "completion_tokens": None,
+                "model": model_name,
+            },
+        )
         if response_usage is not None:
             response_usage["model"] = model_name
             response_usage["prompt_tokens"] = None
@@ -485,6 +815,26 @@ def stream_turn(
             last_usage = usage
 
     elapsed_ms = int((time.perf_counter() - started) * 1000)
+
+    # Capture the final graph state (includes rag_trace) for evaluation.
+    try:
+        final_state = graph.get_state(config)
+        rag_trace = final_state.values.get("rag_trace", {}) if final_state else {}
+    except Exception:
+        rag_trace = {}
+
+    record_trace(
+        thread_id,
+        user_id,
+        {
+            **rag_trace,
+            "latency_ms": elapsed_ms,
+            "prompt_tokens": last_usage.get("input_tokens") if last_usage else None,
+            "completion_tokens": last_usage.get("output_tokens") if last_usage else None,
+            "model": model_name,
+        },
+    )
+
     if response_usage is not None:
         response_usage["model"] = model_name
         response_usage["prompt_tokens"] = last_usage.get("input_tokens")

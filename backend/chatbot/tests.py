@@ -644,41 +644,39 @@ class ChatReliabilityTests(TestCase):
         self.assertNotIn("secret provider detail", str(resp.data))
 
     def test_tool_call_round_trip_ends_with_final_answer(self):
+        """Agentic lead worker retrieves leads; answer node generates reply."""
         import unittest.mock as mock
         from langchain_core.messages import AIMessage, HumanMessage
         from langgraph.checkpoint.memory import MemorySaver
 
         from .agent import create_lead_pilot_graph
 
-        tool_call_msg = AIMessage(
-            content="",
-            tool_calls=[
+        with mock.patch("chatbot.agent.retrieve_leads_tool") as mock_retrieve, mock.patch(
+            "chatbot.agent.get_llm_with_fallbacks"
+        ) as mock_llm:
+            mock_retrieve.return_value = [
                 {
-                    "name": "search_leads",
-                    "args": {"query": "hot", "limit": 5},
-                    "id": "call_1",
-                }
-            ],
-        )
-        final_msg = AIMessage(content="You have 2 hot leads.")
+                    "id": "lead-1",
+                    "lead_code": "LEAD-001",
+                    "name": "Acme Corp",
+                    "company": "Acme Corp",
+                    "status": "hot",
+                    "category": "hot",
+                    "note": "Needs follow-up this week",
+                },
+                {
+                    "id": "lead-2",
+                    "lead_code": "LEAD-002",
+                    "name": "Beta LLC",
+                    "company": "Beta LLC",
+                    "status": "hot",
+                    "category": "hot",
+                    "note": "Budget approved",
+                },
+            ]
+            fake_response = AIMessage(content="You have 2 hot leads.")
+            mock_llm.return_value.invoke.return_value = fake_response
 
-        class _FakeToolModel:
-            def __init__(self):
-                self._responses = [tool_call_msg, final_msg]
-                self._i = 0
-
-            def bind_tools(self, tools):
-                return self
-
-            def invoke(self, messages):
-                resp = self._responses[self._i]
-                self._i += 1
-                return resp
-
-        fake = _FakeToolModel()
-        with mock.patch("chatbot.agent.get_llm", return_value=fake), mock.patch(
-            "chatbot.agent.get_fallback_llms", return_value=[]
-        ):
             graph = create_lead_pilot_graph(
                 MemorySaver(), user_context="", user_id="clerk_rel_a"
             )
@@ -688,10 +686,6 @@ class ChatReliabilityTests(TestCase):
             )
         last = result["messages"][-1]
         self.assertEqual(last.content, "You have 2 hot leads.")
-        # A tool message must have been produced by the tool node.
-        self.assertTrue(
-            any(getattr(m, "type", "") == "tool" for m in result["messages"])
-        )
 
 
 class RagRetrievalTests(TestCase):
@@ -1287,3 +1281,394 @@ class DocumentRagDeleteViewTests(TestCase):
         resp = self.client.delete(f"/api/v1/chatbot/documents/{self.doc_a.id}/")
         self.assertEqual(resp.status_code, 404)
         self.assertFalse(resp.data["success"])
+
+
+class AgenticRAGSupervisorTests(SimpleTestCase):
+    """Tests for supervisor intent classification and graph routing."""
+
+    def test_classify_lead_intent(self):
+        from chatbot.agent import _classify_intent
+        intent, reason = _classify_intent("Which of my leads are hot?")
+        self.assertEqual(intent, "lead")
+        self.assertEqual(reason, "lead/CRM keywords detected")
+
+    def test_classify_document_intent(self):
+        from chatbot.agent import _classify_intent
+        intent, reason = _classify_intent("What does the uploaded PDF contain?")
+        self.assertEqual(intent, "document")
+        self.assertEqual(reason, "document keywords detected")
+
+    def test_classify_mixed_intent(self):
+        from chatbot.agent import _classify_intent
+        intent, reason = _classify_intent("Compare the proposal price with lead budget")
+        self.assertEqual(intent, "mixed")
+        self.assertEqual(reason, "both lead and document keywords")
+
+    def test_classify_out_of_scope(self):
+        from chatbot.agent import _classify_intent
+        intent, reason = _classify_intent("Suggest a recipe for dinner")
+        self.assertEqual(intent, "out_of_scope")
+
+    def test_classify_ambiguous(self):
+        from chatbot.agent import _classify_intent
+        intent, reason = _classify_intent("What about this deal?")
+        self.assertEqual(intent, "ambiguous")
+        self.assertEqual(reason, "vague reference without specific entity")
+
+    def test_classify_empty_message(self):
+        from chatbot.agent import _classify_intent
+        intent, reason = _classify_intent("")
+        self.assertEqual(intent, "general")
+
+    def test_graph_routes_lead_query_to_lead_agent(self):
+        from unittest import mock
+        from langgraph.checkpoint.memory import MemorySaver
+        from langchain_core.messages import HumanMessage
+        from chatbot.agent import create_lead_pilot_graph
+
+        with mock.patch("chatbot.agent.retrieve_leads_tool") as mock_retrieve, mock.patch(
+            "chatbot.agent.get_llm_with_fallbacks"
+        ) as mock_llm:
+            mock_retrieve.return_value = []
+            mock_llm.return_value.invoke.return_value = __import__(
+                "langchain_core.messages", fromlist=["AIMessage"]
+            ).AIMessage(content="No leads found.")
+
+            graph = create_lead_pilot_graph(
+                MemorySaver(), user_context="", user_id="clerk_test"
+            )
+            result = graph.invoke(
+                {"messages": [HumanMessage(content="Which of my leads are hot?")]},
+                config={"configurable": {"thread_id": "t-sup-1"}},
+            )
+        self.assertEqual(result["intent"], "lead")
+        self.assertEqual(result["route_reason"], "lead/CRM keywords detected")
+        self.assertEqual(result["rag_trace"]["route"], "lead_agent")
+
+    def test_graph_routes_document_query_to_document_agent(self):
+        from unittest import mock
+        from langgraph.checkpoint.memory import MemorySaver
+        from langchain_core.messages import HumanMessage
+        from chatbot.agent import create_lead_pilot_graph
+
+        with mock.patch("chatbot.agent.retrieve_documents_tool") as mock_retrieve, mock.patch(
+            "chatbot.agent.get_llm_with_fallbacks"
+        ) as mock_llm:
+            mock_retrieve.return_value = []
+            mock_llm.return_value.invoke.return_value = __import__(
+                "langchain_core.messages", fromlist=["AIMessage"]
+            ).AIMessage(content="No docs found.")
+
+            graph = create_lead_pilot_graph(
+                MemorySaver(), user_context="", user_id="clerk_test"
+            )
+            result = graph.invoke(
+                {"messages": [HumanMessage(content="What does the uploaded PDF contain?")]},
+                config={"configurable": {"thread_id": "t-sup-2"}},
+            )
+        self.assertEqual(result["intent"], "document")
+        self.assertEqual(result["rag_trace"]["route"], "document_agent")
+
+    def test_graph_routes_out_of_scope_to_scope_guard(self):
+        from unittest import mock
+        from langgraph.checkpoint.memory import MemorySaver
+        from langchain_core.messages import HumanMessage
+        from chatbot.agent import create_lead_pilot_graph
+
+        graph = create_lead_pilot_graph(
+            MemorySaver(), user_context="", user_id="clerk_test"
+        )
+        result = graph.invoke(
+            {"messages": [HumanMessage(content="Suggest a recipe for dinner")]},
+            config={"configurable": {"thread_id": "t-sup-3"}},
+        )
+        self.assertEqual(result["intent"], "out_of_scope")
+        self.assertEqual(result["rag_trace"]["route"], "scope_guard")
+        self.assertEqual(
+            result["messages"][-1].content,
+            "I'm Lead Pilot AI, focused on your sales leads and outreach. I can't help with "
+            "that, but I can analyze your pipeline, score leads, or draft a follow-up email. "
+            "What would you like to work on?",
+        )
+
+    def test_graph_routes_ambiguous_to_answer(self):
+        from unittest import mock
+        from langgraph.checkpoint.memory import MemorySaver
+        from langchain_core.messages import HumanMessage
+        from chatbot.agent import create_lead_pilot_graph
+
+        with mock.patch("chatbot.agent.get_llm_with_fallbacks") as mock_llm:
+            mock_llm.return_value.invoke.return_value = __import__(
+                "langchain_core.messages", fromlist=["AIMessage"]
+            ).AIMessage(content="Could you clarify?")
+
+            graph = create_lead_pilot_graph(
+                MemorySaver(), user_context="", user_id="clerk_test"
+            )
+            result = graph.invoke(
+                {"messages": [HumanMessage(content="What about that pipeline?")]},
+                config={"configurable": {"thread_id": "t-sup-4"}},
+            )
+        self.assertEqual(result["intent"], "ambiguous")
+        self.assertEqual(result["rag_trace"]["route"], "answer")
+
+    def test_graph_constructs_without_openrouter_api_key(self):
+        from unittest import mock
+        from langgraph.checkpoint.memory import MemorySaver
+        from django.conf import settings
+
+        from .agent import create_lead_pilot_graph
+
+        old_key = getattr(settings, "OPENROUTER_API_KEY", None)
+        settings.OPENROUTER_API_KEY = None
+        try:
+            graph = create_lead_pilot_graph(
+                MemorySaver(), user_context="", user_id="clerk_test"
+            )
+            self.assertIsNotNone(graph)
+        finally:
+            if old_key is not None:
+                settings.OPENROUTER_API_KEY = old_key
+
+
+class AgenticRetrievalTests(SimpleTestCase):
+    """Tests for agentic retrieval tools and reranking."""
+
+    def test_retrieve_leads_tool_returns_structured_results(self):
+        from unittest import mock
+        from chatbot.rag import retrieve_leads_tool
+
+        with mock.patch("chatbot.rag.get_client") as mock_client, mock.patch(
+            "chatbot.rag.embed_query"
+        ) as mock_embed:
+            mock_client.return_value.collection_exists.return_value = True
+            mock_point = mock.MagicMock()
+            mock_point.id = "pt-1"
+            mock_point.score = 0.95
+            mock_point.payload = {
+                "user_id": "clerk_x",
+                "lead_code": "LEAD-001",
+                "name": "Acme",
+                "company": "Acme Corp",
+                "city": "NYC",
+                "status": "hot",
+                "category": "hot",
+                "note": "Needs follow-up",
+            }
+            mock_result = mock.MagicMock()
+            mock_result.points = [mock_point]
+            mock_client.return_value.query_points.return_value = mock_result
+
+            results = retrieve_leads_tool("clerk_x", "hot leads", k=4)
+            self.assertEqual(len(results), 1)
+            self.assertEqual(results[0]["id"], "pt-1")
+            self.assertEqual(results[0]["lead_code"], "LEAD-001")
+            self.assertEqual(results[0]["score"], 0.95)
+
+    def test_retrieve_leads_tool_returns_empty_on_failure(self):
+        from unittest import mock
+        from chatbot.rag import retrieve_leads_tool
+
+        with mock.patch("chatbot.rag.get_client") as mock_client:
+            mock_client.side_effect = Exception("Qdrant down")
+            results = retrieve_leads_tool("clerk_x", "hot leads", k=4)
+            self.assertEqual(results, [])
+
+    def test_rerank_tool_reorders_by_token_overlap(self):
+        from chatbot.rag import rerank_tool
+
+        results = [
+            {"id": "a", "payload": {"name": "Alpha", "note": "zebra apple"}},
+            {"id": "b", "payload": {"name": "Beta", "note": "apple banana cherry"}},
+            {"id": "c", "payload": {"name": "Gamma", "note": "delta echo"}},
+        ]
+        reranked = rerank_tool(results, "apple banana")
+        self.assertEqual(reranked[0]["id"], "b")
+        self.assertEqual(reranked[1]["id"], "a")
+        self.assertEqual(reranked[2]["id"], "c")
+
+    def test_rerank_tool_returns_empty_for_empty_input(self):
+        from chatbot.rag import rerank_tool
+        self.assertEqual(rerank_tool([], "query"), [])
+
+    def test_retrieve_documents_tool_returns_empty_when_no_user(self):
+        from chatbot.document_rag import retrieve_documents_tool
+        results = retrieve_documents_tool("", "query", k=4)
+        self.assertEqual(results, [])
+
+    def test_rerank_documents_tool_reorders_by_token_overlap(self):
+        from chatbot.document_rag import rerank_documents_tool
+
+        results = [
+            {"id": "a", "text": "zebra alpha document"},
+            {"id": "b", "text": "apple banana document"},
+            {"id": "c", "text": "delta echo document"},
+        ]
+        reranked = rerank_documents_tool(results, "apple banana")
+        self.assertEqual(reranked[0]["id"], "b")
+        self.assertEqual(reranked[2]["id"], "c")
+
+
+class AgenticEmbeddingCacheTests(SimpleTestCase):
+    """Tests for the embedding cache (repeated queries skip AI calls)."""
+
+    def test_cache_stores_and_returns_vector(self):
+        import chatbot.rag as rag_mod
+        from chatbot.rag import _cached_vector, _store_vector, _cache_key
+
+        rag_mod._cache = {}
+        rag_mod._cache_dirty = False
+
+        vec = [0.1, 0.2, 0.3]
+        _store_vector("local", "hello world", vec)
+        self.assertEqual(_cached_vector("local", "hello world"), vec)
+        self.assertIsNone(_cached_vector("local", "different text"))
+        self.assertIsNone(_cached_vector("openrouter", "hello world"))
+
+    def test_cache_key_is_deterministic(self):
+        from chatbot.rag import _cache_key
+        k1 = _cache_key("local", "hello world")
+        k2 = _cache_key("local", "hello world")
+        k3 = _cache_key("openrouter", "hello world")
+        self.assertEqual(k1, k2)
+        self.assertNotEqual(k1, k3)
+
+    def test_embed_texts_uses_cache_for_repeated_text(self):
+        import chatbot.rag as rag_mod
+        from chatbot.rag import embed_texts, _store_vector, _cached_vector
+
+        rag_mod._cache = {}
+        rag_mod._cache_dirty = False
+
+        text = "cache me"
+        vec = [0.5, 0.5, 0.5]
+        _store_vector("local", text, vec)
+
+        # embed_texts with only "local" usable should return cached vector
+        result = embed_texts([text])
+        self.assertEqual(len(result), 1)
+        # _fit normalizes, so compare approximately
+        self.assertAlmostEqual(result[0][0], 0.57735, places=4)
+
+    def test_embed_query_uses_cache(self):
+        import chatbot.rag as rag_mod
+        from chatbot.rag import embed_query, _store_vector
+
+        rag_mod._cache = {}
+        rag_mod._cache_dirty = False
+
+        text = "query me"
+        vec = [1.0, 0.0, 0.0]
+        _store_vector("local", text, vec)
+
+        result = embed_query(text)
+        self.assertAlmostEqual(result[0], 1.0, places=4)
+
+
+class AgenticTraceTests(SimpleTestCase):
+    """Tests for evaluation trace writing."""
+
+    def test_record_trace_writes_jsonl(self):
+        import os, json, tempfile
+        from django.conf import settings
+        import chatbot.eval_trace as et
+        from chatbot.eval_trace import record_trace
+
+        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".jsonl")
+        tmp.close()
+        try:
+            et._path = None  # reset cached path
+            settings.EVAL_TRACE_PATH = tmp.name
+            record_trace(
+                "thread-1", "user-1",
+                {"intent": "lead", "route": "lead_agent", "route_reason": "test",
+                 "iterations": [{"attempt": 1, "source": "leads", "query": "q",
+                                 "result_ids": ["id1"], "count": 1, "sufficiency": "sufficient"}],
+                 "answer": "You have 1 lead.", "citations": ["lead:LEAD-001"],
+                 "latency_ms": 100, "model": "test-model"},
+            )
+            with open(tmp.name, "r") as f:
+                line = f.readline().strip()
+            self.assertTrue(line, "Trace file should not be empty")
+            record = json.loads(line)
+            self.assertEqual(record["thread_id"], "thread-1")
+            self.assertEqual(record["user_id"], "user-1")
+            self.assertEqual(record["intent"], "lead")
+            self.assertEqual(record["route"], "lead_agent")
+            self.assertEqual(record["answer"], "You have 1 lead.")
+            self.assertEqual(record["latency_ms"], 100)
+            self.assertEqual(len(record["iterations"]), 1)
+        finally:
+            os.unlink(tmp.name)
+            settings.EVAL_TRACE_PATH = ""
+            et._path = None
+
+    def test_trace_path_defaults_to_chatbot_dir(self):
+        import chatbot.eval_trace as et
+        from chatbot.eval_trace import _trace_path
+        from django.conf import settings
+        old = settings.EVAL_TRACE_PATH
+        settings.EVAL_TRACE_PATH = ""
+        et._path = None
+        try:
+            path = _trace_path()
+            self.assertEqual(path.name, "eval_traces.jsonl")
+            self.assertEqual(path.parent.name, "chatbot")
+        finally:
+            settings.EVAL_TRACE_PATH = old
+            et._path = None
+
+
+class AgenticFallbackTests(SimpleTestCase):
+    """Tests for exception handling and fallback behavior."""
+
+    def test_answer_node_returns_safe_message_when_llm_fails(self):
+        from unittest import mock
+        from langgraph.checkpoint.memory import MemorySaver
+        from langchain_core.messages import HumanMessage
+        from chatbot.agent import create_lead_pilot_graph
+
+        with mock.patch("chatbot.agent.retrieve_leads_tool") as mock_retrieve, mock.patch(
+            "chatbot.agent.get_llm_with_fallbacks"
+        ) as mock_llm:
+            mock_retrieve.return_value = []
+            mock_llm.side_effect = Exception("LLM down")
+
+            graph = create_lead_pilot_graph(
+                MemorySaver(), user_context="", user_id="clerk_test"
+            )
+            result = graph.invoke(
+                {"messages": [HumanMessage(content="Which of my leads are hot?")]},
+                config={"configurable": {"thread_id": "t-fallback-1"}},
+            )
+        # Answer node catches LLM failure and returns a safe message
+        self.assertIn("couldn't generate an answer", result["messages"][-1].content.lower())
+
+    def test_mixed_query_runs_both_workers(self):
+        from unittest import mock
+        from langgraph.checkpoint.memory import MemorySaver
+        from langchain_core.messages import HumanMessage
+        from chatbot.agent import create_lead_pilot_graph
+
+        with mock.patch("chatbot.agent.retrieve_leads_tool") as mock_leads, mock.patch(
+            "chatbot.agent.retrieve_documents_tool"
+        ) as mock_docs, mock.patch(
+            "chatbot.agent.get_llm_with_fallbacks"
+        ) as mock_llm:
+            mock_leads.return_value = [{"id": "l1", "lead_code": "L-1", "name": "Test", "company": "Co", "status": "hot", "category": "hot", "note": "n"}]
+            mock_docs.return_value = [{"id": "d1", "filename": "prop.pdf", "text": "Renewal date: Jan 2025", "document_id": "doc-1", "chunk_index": 0, "source": "qdrant"}]
+            mock_llm.return_value.invoke.return_value = __import__(
+                "langchain_core.messages", fromlist=["AIMessage"]
+            ).AIMessage(content="Mixed answer.")
+
+            graph = create_lead_pilot_graph(
+                MemorySaver(), user_context="", user_id="clerk_test"
+            )
+            result = graph.invoke(
+                {"messages": [HumanMessage(content="Compare proposal renewal with lead follow-up")]},
+                config={"configurable": {"thread_id": "t-mixed-1"}},
+            )
+        self.assertEqual(result["intent"], "mixed")
+        self.assertEqual(len(result["worker_results"]), 2)
+        self.assertEqual(result["worker_results"][0]["worker"], "lead_agent")
+        self.assertEqual(result["worker_results"][1]["worker"], "document_agent")
