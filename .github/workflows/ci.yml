@@ -17,9 +17,9 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_DB: leadpilot_ci
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: postgres
+          POSTGRES_USER: "postgres.hwwkaqqhzcfssicsqssn"
+          POSTGRES_PASSWORD: leadsdb@1431
         ports:
           - 5432:5432
         options: >-
@@ -52,12 +52,12 @@ jobs:
         env:
           DJANGO_DEBUG: "0"
           DJANGO_SECRET_KEY: "ci-dummy-secret-key-for-automated-checks-only-1234567890"
-          DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
-          DATABASE_HOST: "localhost"
+          DJANGO_ALLOWED_HOSTS: "*"
+          DATABASE_HOST: "aws-0-ap-south-1.pooler.supabase.com"
           DATABASE_PORT: "5432"
-          DATABASE_NAME: "leadpilot_ci"
-          DATABASE_USER: "postgres"
-          DATABASE_PASSWORD: "ci_test_password"
+          DATABASE_NAME: "postgres"
+          DATABASE_USER: "postgres.hwwkaqqhzcfssicsqssn"
+          DATABASE_PASSWORD: "leadsdb@1431"
           DATABASE_SSLMODE: "disable"
           PGSSLMODE: "disable"
         run: |
