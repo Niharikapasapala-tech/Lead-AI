@@ -5,10 +5,12 @@ on:
     branches:
       - development
       - main
+ 
   push:
     branches:
       - development
       - main
+ 
   workflow_dispatch:
  
 permissions:
@@ -23,12 +25,15 @@ jobs:
     services:
       postgres:
         image: postgres:16
+ 
         env:
           POSTGRES_DB: lead_pilot_ci
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci_test_password
+ 
         ports:
           - 5432:5432
+ 
         options: >-
           --health-cmd "pg_isready -U postgres -d lead_pilot_ci"
           --health-interval 10s
@@ -70,9 +75,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
  
-      - name: Verify database connection
+      - name: Verify isolated CI database
         run: |
-          python manage.py shell -c "from django.db import connection; connection.ensure_connection(); print('Database connection successful:', connection.settings_dict['HOST'], connection.settings_dict['NAME']); assert connection.settings_dict['HOST'] == '127.0.0.1'; assert connection.settings_dict['NAME'] == 'lead_pilot_ci'"
+          python manage.py shell -c "
+          from django.db import connection
+          assert connection.settings_dict['HOST'] == '127.0.0.1'
+          assert connection.settings_dict['NAME'] == 'lead_pilot_ci'
+          connection.ensure_connection()
+          print('CI PostgreSQL connection successful')
+          "
  
       - name: Run Django system checks
         run: python manage.py check
@@ -86,9 +97,10 @@ jobs:
       - name: Run backend tests
         run: python manage.py test --noinput --keepdb
  
-      - name: Verify backend startup
+      - name: Verify backend health API
         run: |
-          python manage.py runserver 127.0.0.1:8000 --noreload > /tmp/django-server.log 2>&1 &
+          python manage.py runserver 127.0.0.1:8000 --noreload > /tmp/django.log 2>&1 &
+ 
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
  
@@ -98,10 +110,11 @@ jobs:
               echo "Backend health check successful"
               exit 0
             fi
+ 
             sleep 2
           done
  
-          cat /tmp/django-server.log
+          cat /tmp/django.log
           exit 1
  
   frontend:
