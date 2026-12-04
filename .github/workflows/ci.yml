@@ -13,6 +13,21 @@ jobs:
   backend:
     name: backend
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: leadpilot_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     defaults:
       run:
         working-directory: backend
@@ -38,10 +53,15 @@ jobs:
           DJANGO_DEBUG: "0"
           DJANGO_SECRET_KEY: "ci-dummy-secret-key-for-automated-checks-only-1234567890"
           DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+          DATABASE_HOST: "localhost"
+          DATABASE_PORT: "5432"
+          DATABASE_NAME: "leadpilot_ci"
+          DATABASE_USER: "postgres"
+          DATABASE_PASSWORD: "ci_test_password"
         run: |
           python manage.py check
           python manage.py makemigrations --check --dry-run
-          python manage.py test
+          python manage.py test --noinput
 
   frontend:
     name: frontend
