@@ -149,6 +149,16 @@ jobs:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: npm run build
  
+      - name: Verify Cloudflare config (single wrangler.jsonc, deployable)
+        run: |
+          extra=$(ls wrangler.json wrangler.toml 2>/dev/null || true)
+          if [ -n "$extra" ]; then
+            echo "::error::Found $extra. frontend/wrangler.jsonc is the only allowed Wrangler config - delete $extra and merge development."
+            exit 1
+          fi
+          test -f wrangler.jsonc || { echo "::error::frontend/wrangler.jsonc missing - merge development into this branch."; exit 1; }
+          npx --no-install wrangler deploy --dry-run
+
       - name: Upload frontend build
         uses: actions/upload-artifact@v4
         with:
