@@ -60,7 +60,7 @@ function ValidationResearchForm({ values = {}, onChange }) {
           value={values.job_title || ''}
           onChange={handleChange}
         />
-      </div>
+      </div> 
 
       <div className="validation-form-group">
         <label htmlFor="industry">
