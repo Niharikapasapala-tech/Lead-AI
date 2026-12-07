@@ -1,16 +1,17 @@
-# React + Vite
+﻿# LeadPilot AI
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+LeadPilot AI is a full-stack CRM and AI-assisted lead-management platform built with a React (Vite) frontend, a Django REST Framework backend, PostgreSQL, and a LangGraph/OpenRouter multi-agent assistant.
 
-Currently, two official plugins are available:
+## Project Structure
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- `backend/` — Django & Django REST Framework API, Clerk authentication, PostgreSQL models, and AI assistant (`chatbot/`)
+- `frontend/` — React + Vite single-page application deployed on Cloudflare Workers
+- `docker-compose.yml` — Local PostgreSQL 16 + Django Gunicorn stack
 
-## React Compiler
+## Run with Docker
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+You can run the Django backend and a local PostgreSQL 16 database together using Docker Compose:
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+1. **Create your local backend environment file** (if you haven't already):
+   ```bash
+   cp backend/.env.example backend/.env
