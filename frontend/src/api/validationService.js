@@ -1,131 +1,97 @@
 
-const STORAGE_KEY = 'lead-pilot-validation-v1'
+import api from './apiClient'
 
-const delay = (ms = 300) =>
-  new Promise((resolve) => setTimeout(resolve, ms))
-
-const createError = (status, message, fields = {}) => {
-  const error = new Error(message)
-  error.status = status
-  error.fields = fields
-  return error
-}
-
-const getStoredValidations = () => {
-  try {
-    const storedData = localStorage.getItem(STORAGE_KEY)
-    return storedData ? JSON.parse(storedData) : {}
-  } catch {
-    throw createError(500, 'Unable to read validation data.')
-  }
-}
-
-const saveStoredValidations = (validations) => {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(validations))
-  } catch {
-    throw createError(500, 'Unable to save validation data.')
-  }
-}
-
-const validateData = (data) => {
-  const fields = {}
-
-  if (!data.linkedin_url?.trim()) {
-    fields.linkedin_url = 'LinkedIn profile URL is required.'
-  }
-
-  if (!data.job_title?.trim()) {
-    fields.job_title = 'Job title is required.'
-  }
-
-  if (!data.industry?.trim()) {
-    fields.industry = 'Industry is required.'
-  }
-
-  if (Object.keys(fields).length > 0) {
-    throw createError(400, 'Please complete the required fields.', fields)
-  }
-}
-
+// GET: Retrieve validation details for a lead.
 export async function getValidation(leadId) {
-  await delay()
-
   if (!leadId) {
-    throw createError(400, 'Lead ID is required.')
+    throw new Error('Lead ID is required.')
   }
 
-  const validations = getStoredValidations()
-  return validations[leadId] || null
-}
+  try {
+    const response = await api.get('/validations/', {
+      params: { lead_id: leadId },
+    })
 
+    const validations = Array.isArray(response.data)
+      ? response.data
+      : response.data?.results || []
+
+    return validations[0] || null
+  } catch (error) {
+    throw normalizeError(error)
+  }
+} 
+
+// POST: Create a validation.
 export async function createValidation(leadId, data) {
-  await delay()
-
   if (!leadId) {
-    throw createError(400, 'Lead ID is required.')
+    throw new Error('Lead ID is required.')
   }
 
-  validateData(data)
+  try {
+    const response = await api.post(
+      '/validations/',
+      toApi(leadId, data),
+    )
 
-  const validations = getStoredValidations()
-
-  if (validations[leadId]) {
-    throw createError(409, 'Validation already exists for this lead.')
+    return response.data
+  } catch (error) {
+    throw normalizeError(error)
   }
-
-  const now = new Date().toISOString()
-
-  const newValidation = {
-    lead_id: leadId,
-    linkedin_url: data.linkedin_url || '',
-    company_website: data.company_website || '',
-    job_title: data.job_title || '',
-    industry: data.industry || '',
-    company: {
-      companyName: data.company?.companyName || '',
-      companyLocation: data.company?.companyLocation || '',
-      companySize: data.company?.companySize || '',
-      companyDescription: data.company?.companyDescription || '',
-    },
-    research_summary: data.research_summary || '',
-    status: data.status || 'Pending',
-    createdAt: now,
-    updatedAt: now,
-  }
-
-  validations[leadId] = newValidation
-  saveStoredValidations(validations)
-
-  return newValidation
 }
 
-export async function updateValidation(leadId, data) {
-  await delay()
-
-  if (!leadId) {
-    throw createError(400, 'Lead ID is required.')
+// PATCH: Update an existing validation.
+export async function updateValidation(id, data) {
+  if (!id) {
+    throw new Error('Validation ID is required.')
   }
 
-  const validations = getStoredValidations()
-  const existingValidation = validations[leadId]
+  try {
+    const response = await api.patch(
+      `/validations/${id}/`,
+      toApi(null, data),
+    )
 
-  if (!existingValidation) {
-    throw createError(404, 'Validation record not found.')
+    return response.data
+  } catch (error) {
+    throw normalizeError(error)
+  }
+}
+
+// Convert frontend form data into backend API fields.
+function toApi(leadId, data = {}) {
+  const payload = {
+    website: data.company_website ?? '',
+    location: data.company?.companyLocation ?? '',
+    industry: data.industry ?? '',
+    validation_status: data.status ?? 'Pending',
+    validation_remarks: data.research_summary ?? '',
   }
 
-  const updatedValidation = {
-    ...existingValidation,
-    ...data,
-    company: {
-      ...existingValidation.company,
-      ...(data.company || {}),
-    },
-    updatedAt: new Date().toISOString(),
+  if (leadId !== null && leadId !== undefined) {
+    payload.lead_id = leadId
   }
 
-  validations[leadId] = updatedValidation
-  saveStoredValidations(validations)
+  return payload
+}
 
-  return updatedValidation
+// Format API errors for the frontend.
+function normalizeError(error) {
+  const responseData = error.response?.data
+
+  const normalized = new Error(
+    responseData?.detail ||
+      responseData?.message ||
+      error.message ||
+      'Validation request failed.',
+  )
+
+  normalized.status = error.response?.status || error.status
+
+  normalized.fields =
+    responseData && typeof responseData === 'object'
+      ? responseData
+      : {}
+
+  return normalized
 }

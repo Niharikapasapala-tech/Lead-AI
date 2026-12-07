@@ -38,6 +38,8 @@ function fromApi(callback) {
     time: callback.callback_time,
     reason: callback.callback_reason,
     status: callback.callback_status,
+    transferredToClosing: Boolean(callback.transferred_to_closing),
+    transferredAt: callback.transferred_at || null,
   }
 }
 
@@ -105,4 +107,22 @@ export async function updateCallbackStatus(callbackId, status) {
   }
 
   return updateCallback(callbackId, { status })
+}
+
+// Move the customer of a callback to Closing.
+// A callback can be moved only once; the server answers 400 the second time.
+// Returns { callback, closing } - the updated callback (UI shape) and the new closing (raw API data).
+export async function transferCallback(callbackId, product) {
+  if (!callbackId) {
+    throw new Error('Callback ID is required.')
+  }
+
+  const response = await api.post(`/callbacks/${callbackId}/transfer/`, {
+    product: String(product || '').trim(),
+  })
+
+  return {
+    callback: fromApi(response.data.callback),
+    closing: response.data.closing,
+  }
 }

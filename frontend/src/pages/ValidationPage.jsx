@@ -251,7 +251,7 @@ function ValidationPage() {
             <span>Company</span>
             <strong>{lead.company || 'Not available'}</strong>
           </div>
-        </div>
+        </div> 
       </section>
 
       {/* Error and success messages */}
