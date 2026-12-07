@@ -23,12 +23,17 @@ _path = None
 def _trace_path() -> Path:
     global _path
     if _path is None:
-        base = getattr(settings, "BASE_DIR", None)
-        if base is None:
-            base = Path(__file__).resolve().parent.parent
-        default_path = Path(base) / "chatbot" / "eval_traces.jsonl"
         env_path = getattr(settings, "EVAL_TRACE_PATH", None)
-        _path = Path(env_path) if env_path else default_path
+        if env_path:
+            _path = Path(env_path)
+        else:
+            data_dir = getattr(settings, "CHATBOT_DATA_DIR", None)
+            if not data_dir:
+                base = getattr(settings, "BASE_DIR", None)
+                if base is None:
+                    base = Path(__file__).resolve().parent.parent
+                data_dir = Path(base) / ".cache" / "chatbot"
+            _path = Path(data_dir) / "eval_traces.jsonl"
     return _path
 
 
@@ -66,6 +71,7 @@ def record_trace(thread_id: str, user_id: str, trace_dict: dict) -> None:
 
     try:
         with _lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
             with open(path, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
     except Exception as err:  # never break chat on trace failure

@@ -17,3 +17,7 @@ media/
 .coverage
 htmlcov/
 *.log
+.cache/
+backend/.cache/
+embedding_cache.json
+eval_traces.jsonl

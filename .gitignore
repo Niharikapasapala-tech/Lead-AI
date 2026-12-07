@@ -90,4 +90,9 @@ Thumbs.db
 
 # Postman
 .postman
-.github
+
+
+# Chatbot runtime cache & traces
+backend/.cache/
+embedding_cache.json
+eval_traces.jsonl
