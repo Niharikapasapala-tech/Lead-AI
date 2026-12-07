@@ -1,33 +1,73 @@
-"""Extract plain text from an uploaded chat attachment.
+"""Validate and extract plain text from an uploaded chat attachment.
 
-Supports text-like files (txt, csv, md, json, code, logs) natively and PDF /
-DOCX via optional libraries (pypdf, python-docx). Output is truncated to a
-safe length so it can be fed to the LLM as context.
+Supports `.pdf`, `.docx`, `.txt`, `.md`, and `.csv` up to 5 MB.
+Checks both lowercased file extension and magic bytes (`%PDF` for PDF,
+`PK` for DOCX) before extracting text.
 """
 
 import logging
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 MAX_TEXT_LEN = 20000
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
 
-TEXT_EXTENSIONS = {
-    ".txt", ".csv", ".md", ".markdown", ".json", ".log", ".yaml", ".yml",
-    ".py", ".js", ".ts", ".jsx", ".tsx", ".html", ".css", ".xml", ".ini",
-    ".cfg", ".sql", ".sh",
-}
+ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md", ".csv"}
+TEXT_EXTENSIONS = {".txt", ".md", ".csv"}
 
 
 class UnsupportedAttachment(Exception):
-    """Raised when a file type cannot be read as text."""
+    """Raised when a file type or content cannot be accepted/read."""
+
+
+class AttachmentTooLarge(Exception):
+    """Raised when an uploaded file exceeds MAX_UPLOAD_BYTES."""
+
+
+def sanitize_filename(filename: str) -> str:
+    """Return a clean filename with path separators stripped, max 255 chars."""
+    raw = (filename or "").replace("\\", "/").split("/")[-1].strip()
+    if not raw:
+        return "document"
+    if len(raw) <= 255:
+        return raw
+    ext = Path(raw).suffix[:32]
+    stem = raw[: 255 - len(ext)]
+    return f"{stem}{ext}"
+
+
+def validate_extension(filename: str) -> str:
+    """Return the lowercased allowed extension or raise UnsupportedAttachment."""
+    ext = Path((filename or "").replace("\\", "/").split("/")[-1]).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        raise UnsupportedAttachment("This file type is not supported.")
+    return ext
+
+
+def validate_size(size: int) -> None:
+    """Ensure file size does not exceed MAX_UPLOAD_BYTES (5 MB)."""
+    if size is not None and size > MAX_UPLOAD_BYTES:
+        raise AttachmentTooLarge("Files up to 5 MB are allowed.")
+
+
+def validate_magic_bytes(ext: str, data: bytes) -> None:
+    """Verify magic bytes match the declared extension for binary formats."""
+    if ext == ".pdf" and not data.startswith(b"%PDF"):
+        raise UnsupportedAttachment("This file type is not supported.")
+    if ext == ".docx" and not data.startswith(b"PK"):
+        raise UnsupportedAttachment("This file type is not supported.")
 
 
 def extract_text(filename: str, data: bytes) -> str:
-    lower = (filename or "").lower()
+    """Validate extension/size/magic-bytes and extract plain text from bytes."""
+    validate_size(len(data))
+    ext = validate_extension(filename)
+    validate_magic_bytes(ext, data)
 
-    if lower.endswith(".pdf"):
+    if ext == ".pdf":
         text = _from_pdf(data)
-    elif lower.endswith(".docx"):
+    elif ext == ".docx":
         text = _from_docx(data)
     else:
         text = _from_bytes(data)

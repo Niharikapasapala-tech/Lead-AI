@@ -338,6 +338,19 @@ def delete_conversation(conversation: Conversation) -> None:
         # Log but don't fail the conversation deletion
         logger.warning("Failed to delete checkpointer state for thread %s: %s", thread_id, e)
     
+    # Remove any rows in chatbot_user_memories that reference this
+    # conversation as their source_conversation (no Django model exists for
+    # that table, so clean it up with raw SQL to avoid an FK violation).
+    try:
+        from django.db import connection
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "DELETE FROM chatbot_user_memories WHERE source_conversation_id = %s",
+                [str(conversation.id)],
+            )
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Failed to clean up chatbot_user_memories for %s: %s", thread_id, e)
+
     # Delete the conversation (cascades to ChatMessage)
     conversation.delete()
     logger.info("Deleted conversation %s and cascaded messages", thread_id)
@@ -345,25 +358,21 @@ def delete_conversation(conversation: Conversation) -> None:
 
 def delete_document(document: UploadedDocument) -> None:
     """
-    Delete an uploaded document: remove Qdrant chunks, delete file from disk, delete DB row.
+    Delete an uploaded document: remove Qdrant chunks, delete stored object, delete DB row.
     """
     # 1. Delete Qdrant chunks
     try:
         delete_document_chunks(document)
     except Exception as e:
         logger.warning("Failed to delete Qdrant chunks for document %s: %s", document.id, e)
-    
-    # 2. Delete file from disk
+
+    # 2. Delete stored file via chatbot.storage
     try:
-        from django.conf import settings
-        from pathlib import Path
-        file_path = Path(settings.MEDIA_ROOT) / document.file_path
-        if file_path.exists():
-            file_path.unlink()
-            logger.info("Deleted file %s for document %s", file_path, document.id)
+        from .storage import delete_document as storage_delete_document
+        storage_delete_document(document.file_path)
     except Exception as e:
-        logger.warning("Failed to delete file for document %s: %s", document.id, e)
-    
+        logger.warning("Failed to delete stored object for document %s: %s", document.id, e)
+
     # 3. Delete DB row
     document.delete()
     logger.info("Deleted document %s", document.id)

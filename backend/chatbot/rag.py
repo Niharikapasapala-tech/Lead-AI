@@ -46,12 +46,17 @@ _cache_dirty = False
 def _embedding_cache_path() -> str:
     global _CACHE_PATH
     if _CACHE_PATH is None:
-        base = getattr(settings, "BASE_DIR", None)
-        if base is None:
-            base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        default_path = os.path.join(base, "chatbot", "embedding_cache.json")
         env_path = getattr(settings, "EMBEDDING_CACHE_PATH", None) or ""
-        _CACHE_PATH = env_path if env_path else default_path
+        if env_path:
+            _CACHE_PATH = str(env_path)
+        else:
+            data_dir = getattr(settings, "CHATBOT_DATA_DIR", None)
+            if not data_dir:
+                base = getattr(settings, "BASE_DIR", None)
+                if base is None:
+                    base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                data_dir = os.path.join(base, ".cache", "chatbot")
+            _CACHE_PATH = os.path.join(str(data_dir), "embedding_cache.json")
     return _CACHE_PATH
 
 
@@ -550,6 +555,7 @@ def retrieve_leads_tool(user_id: str, query: str, k: int = 4) -> list:
                     "city": payload.get("city"),
                     "status": payload.get("status"),
                     "category": payload.get("category"),
+                    "lead_score": payload.get("score"),
                     "note": (payload.get("note") or "")[:200],
                 }
             )

@@ -1,5 +1,35 @@
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_field, inline_serializer
+
 from .models import Conversation, ChatMessage, UserProfile
+
+
+def envelope_serializer(name: str, data_field):
+    """Wrap a serializer or field in the standard { success, data } envelope."""
+    return inline_serializer(
+        name=name,
+        fields={
+            "success": serializers.BooleanField(default=True),
+            "data": data_field,
+        },
+    )
+
+
+class ErrorResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField(default=False)
+    message = serializers.CharField()
+
+
+class MessageOnlyResponseSerializer(serializers.Serializer):
+    success = serializers.BooleanField(default=True)
+    message = serializers.CharField()
+
+
+class HealthDataSerializer(serializers.Serializer):
+    application = serializers.CharField()
+    engine = serializers.CharField()
+    backend = serializers.CharField()
+    status = serializers.CharField()
 
 
 class ChatMessageSerializer(serializers.ModelSerializer):
@@ -7,6 +37,13 @@ class ChatMessageSerializer(serializers.ModelSerializer):
         model = ChatMessage
         fields = ("id", "role", "content", "created_at")
         read_only_fields = fields
+
+
+class LastMessagePreviewSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    role = serializers.CharField()
+    content = serializers.CharField()
+    created_at = serializers.DateTimeField()
 
 
 class ConversationListSerializer(serializers.ModelSerializer):
@@ -17,6 +54,7 @@ class ConversationListSerializer(serializers.ModelSerializer):
         fields = ("id", "title", "created_at", "updated_at", "last_message")
         read_only_fields = fields
 
+    @extend_schema_field(LastMessagePreviewSerializer(allow_null=True))
     def get_last_message(self, obj):
         last = obj.messages.order_by("-created_at").first()
         if last:
@@ -74,8 +112,74 @@ class ChatSendMessageSerializer(serializers.Serializer):
     )
 
 
+class ChatResponseSerializer(serializers.Serializer):
+    conversation_id = serializers.UUIDField()
+    conversation_title = serializers.CharField()
+    user_message = serializers.CharField()
+    assistant_response = serializers.CharField()
+    created_at = serializers.DateTimeField()
+    extracted_facts = serializers.DictField(
+        child=serializers.CharField(),
+        required=False,
+    )
+
+
 class UserProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
         fields = ("user_id", "facts", "preferences", "memory_summary", "updated_at")
         read_only_fields = ("user_id", "updated_at")
+
+
+class LeadSummaryResponseSerializer(serializers.Serializer):
+    summary = serializers.CharField()
+    next_step = serializers.CharField()
+    urgency = serializers.ChoiceField(choices=("High", "Medium", "Low"))
+    sentiment = serializers.ChoiceField(choices=("Positive", "Neutral", "Negative"))
+
+
+class DraftEmailRequestSerializer(serializers.Serializer):
+    tone = serializers.ChoiceField(
+        choices=("friendly", "formal", "short"),
+        required=False,
+        default="friendly",
+    )
+    goal = serializers.CharField(
+        max_length=200,
+        required=False,
+        allow_blank=True,
+        default="",
+        trim_whitespace=True,
+    )
+
+
+class DraftEmailResponseSerializer(serializers.Serializer):
+    subject = serializers.CharField()
+    body = serializers.CharField()
+
+
+class UploadRequestSerializer(serializers.Serializer):
+    file = serializers.FileField(
+        required=True,
+        help_text="File to upload (.pdf, .docx, .txt, .md, .csv; max 5 MB).",
+    )
+
+
+class UploadResponseSerializer(serializers.Serializer):
+    document_id = serializers.UUIDField()
+    filename = serializers.CharField()
+    content_type = serializers.CharField(allow_blank=True)
+    chunk_count = serializers.IntegerField(min_value=0)
+    text = serializers.CharField(help_text="Extracted text preview (up to MAX_TEXT_LEN).")
+
+
+class UsageModelItemSerializer(serializers.Serializer):
+    model = serializers.CharField(allow_blank=True)
+    messages = serializers.IntegerField(min_value=0)
+    prompt_tokens = serializers.IntegerField(min_value=0)
+    completion_tokens = serializers.IntegerField(min_value=0)
+
+
+class UsageResponseSerializer(serializers.Serializer):
+    today = UsageModelItemSerializer(many=True)
+    all_time = UsageModelItemSerializer(many=True)

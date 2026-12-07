@@ -188,6 +188,11 @@ RAG_RERANK_TOP_K = int(os.getenv("RAG_RERANK_TOP_K", "4"))
 # Intent classifier: keyword-only by default; optional cheap LLM classifier.
 RAG_CLASSIFY_WITH_LLM = os.getenv("RAG_CLASSIFY_WITH_LLM", "false").lower() == "true"
 
+# Runtime directory for chatbot caches and evaluation traces (kept out of repo).
+CHATBOT_DATA_DIR = Path(
+    os.getenv("CHATBOT_DATA_DIR") or (BASE_DIR / ".cache" / "chatbot")
+)
+
 # Evaluation trace (JSONL append-only, never breaks chat on failure).
 EVAL_TRACE_ENABLED = os.getenv("EVAL_TRACE_ENABLED", "true").lower() == "true"
 EVAL_TRACE_PATH = os.getenv("EVAL_TRACE_PATH", "")
@@ -195,7 +200,10 @@ EVAL_TRACE_PATH = os.getenv("EVAL_TRACE_PATH", "")
 # Embedding cache (persists vectors so repeated queries skip AI calls).
 EMBEDDING_CACHE_PATH = os.getenv("EMBEDDING_CACHE_PATH", "")
 
-# Tests must never touch the network or a shared Qdrant: force the offline
+# Use a custom test runner that closes the chatbot's module-level Postgres
+# connection pool before destroying the test database, so teardown does not
+# fail with "database is being accessed by other users".
+TEST_RUNNER = "config.test_runner.LeadPilotTestRunner"
 # local embedder and the in-process in-memory Qdrant when running tests.
 import sys as _sys
 
@@ -213,6 +221,9 @@ def _db_env(key: str, default: str = "") -> str:
     return os.getenv(f"DATABASE_{key}") or os.getenv(f"DB_{key}") or default
 
 DATABASE_HOST = _db_env("HOST", "").strip()
+
+if os.getenv("GITHUB_ACTIONS", "").lower() == "true" and "test" in _sys.argv:
+    DATABASE_HOST = os.getenv("TEST_DATABASE_HOST", "").strip() or "127.0.0.1"
 
 if not DATABASE_HOST:
     DATABASES = {
@@ -293,9 +304,11 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
-# Media files (user uploads)
+# Media files (user uploads) & 5 MB upload safety cap
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+DATA_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
