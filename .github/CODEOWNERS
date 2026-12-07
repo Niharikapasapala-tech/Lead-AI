@@ -1,0 +1,3 @@
+# Deployment/CI config changes need owner review
+/frontend/wrangler.jsonc  @psaketh4200-gif
+/.github/workflows/      @psaketh4200-gif
