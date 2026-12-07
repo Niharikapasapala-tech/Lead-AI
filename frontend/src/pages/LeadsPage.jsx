@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-
+import { toApiError } from '../api/apiErrors'
 import LeadDetails from '../components/leads/LeadDetails.jsx'
 import LeadForm from '../components/leads/LeadForm.jsx'
 import LeadTable from '../components/leads/LeadTable.jsx'
@@ -68,7 +68,13 @@ async function getExportErrorMessage(error) {
   const fallback =
     error?.message || 'Unable to export leads. Please try again.'
 
-  let data = error?.response?.data
+  if (!error?.response) {
+    return error?.request
+      ? toApiError(error).message
+      : fallback
+  }
+
+  let data = error.response.data
 
   if (data instanceof Blob) {
     try {
@@ -78,17 +84,21 @@ async function getExportErrorMessage(error) {
     }
   }
 
-  if (typeof data?.detail === 'string') {
-    return data.detail
+  const normalizedError = toApiError({
+    response: {
+      ...error.response,
+      data,
+    },
+  })
+
+  if (normalizedError.message === 'Something went wrong') {
+    return typeof data?.message === 'string'
+      ? data.message
+      : fallback
   }
 
-  if (typeof data?.message === 'string') {
-    return data.message
-  }
-
-  return fallback
+  return normalizedError.message
 }
-
 function MetricIcon({ children }) {
   return (
     <svg
