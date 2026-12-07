@@ -157,7 +157,7 @@ jobs:
             exit 1
           fi
           test -f wrangler.jsonc || { echo "::error::frontend/wrangler.jsonc missing - merge development into this branch."; exit 1; }
-          npx --no-install wrangler deploy --dry-run
+          npx --yes wrangler deploy --dry-run
 
       - name: Upload frontend build
         uses: actions/upload-artifact@v4
