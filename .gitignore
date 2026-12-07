@@ -88,3 +88,6 @@ backend/db.sqlite3
 *.log
 Thumbs.db
 
+# Postman
+.postman
+.github

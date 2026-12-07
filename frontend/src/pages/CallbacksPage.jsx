@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { toApiError } from '../api/apiErrors.js'
 import {
   addCallback,
   deleteCallback,
   getCallbacks,
+  transferCallback,
   updateCallback,
 } from '../api/callbacksService.js'
 import { listLeads } from '../api/leadsService.js'
+import MoveToClosingDialog from '../components/callbacks/MoveToClosingDialog.jsx'
 import ErrorMessage from '../components/ErrorMessage.jsx'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import Toast from '../components/Toast.jsx'
@@ -73,6 +76,35 @@ function getNonFieldErrorMessage(fields, apiError) {
   return otherErrors.join(' ')
 }
 
+// The message shown in the Move to Closing dialog when the server refuses.
+function toMoveError(error) {
+  const apiError = toApiError(error)
+  const fields = apiError.fields || {}
+  const productError = describeFieldError(fields.product)
+  const message =
+    productError ||
+    describeFieldError(fields.detail) ||
+    (apiError.message !== 'Something went wrong'
+      ? apiError.message
+      : 'Unable to move to Closing.')
+
+  const moveError = new Error(message)
+  moveError.fields = { product: productError }
+  return moveError
+}
+
+// "2026-12-03T05:00:00Z" -> "03 Dec 2026"
+function formatTransferDate(value) {
+  const date = new Date(value)
+  if (!value || Number.isNaN(date.getTime())) return ''
+
+  return date.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
 function today() {
   const date = new Date()
   const year = date.getFullYear()
@@ -82,6 +114,7 @@ function today() {
 }
 
 function CallbacksPage() {
+  const navigate = useNavigate()
   const [customers, setCustomers] = useState([])
   const [selectedId, setSelectedId] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -99,6 +132,7 @@ function CallbacksPage() {
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState(null)
   const [editingCallbackId, setEditingCallbackId] = useState(null)
+  const [showMoveDialog, setShowMoveDialog] = useState(false)
 
   const loadCustomers = useCallback(async () => {
     try {
@@ -152,6 +186,14 @@ function CallbacksPage() {
   const selectedCustomer = customers.find(
     (customer) => customer.id === selectedId
   )
+
+  // The latest callback is the one that can be moved to Closing, once.
+  const latestCallback =
+    selectedCustomer?.contacts[selectedCustomer.contacts.length - 1] || null
+  const transferredCallback =
+    selectedCustomer?.contacts.find((contact) => contact.transferredToClosing) ||
+    null
+  const canMoveToClosing = Boolean(latestCallback) && !transferredCallback
 
   function resetForm() {
     setContactDate(today())
@@ -297,6 +339,19 @@ function CallbacksPage() {
     }
   }
 
+  // Called by the dialog. It throws when the server refuses, so the dialog can
+  // show the message; on success the user is taken to the new closing.
+  async function handleMoveToClosing(product) {
+    try {
+      await transferCallback(latestCallback.id, product)
+    } catch (error) {
+      throw toMoveError(error)
+    }
+
+    setShowMoveDialog(false)
+    navigate(`/app/closing?lead=${encodeURIComponent(selectedCustomer.leadId)}`)
+  }
+
   if (loading) {
     return <LoadingSpinner message="Loading callback customers..." />
   }
@@ -391,6 +446,17 @@ function CallbacksPage() {
                   <span>Recorded Conversations</span>
                 </div>
               </div>
+
+              {transferredCallback && (
+                <p className="callback-transferred-note">
+                  <span className="callback-transferred-badge">
+                    Transferred on{' '}
+                    {formatTransferDate(transferredCallback.transferredAt)}
+                  </span>
+                  This customer was moved to Closing. The transferred callback
+                  can no longer be edited or deleted.
+                </p>
+              )}
 
               <div className="callback-history-heading">
                 <h3>Conversation History</h3>
@@ -572,12 +638,21 @@ function CallbacksPage() {
                       <small className="callback-history-status">
                         {contact.status}
                       </small>
+                      {contact.transferredToClosing && (
+                        <span className="callback-transferred-badge">
+                          Transferred on {formatTransferDate(contact.transferredAt)}
+                        </span>
+                      )}
                       <div className="callback-actions">
                         <button
                           type="button"
                           className="edit-callback-button"
                           onClick={() => handleEditCallback(contact)}
-                          disabled={deletingId !== null || saving}
+                          disabled={
+                            deletingId !== null ||
+                            saving ||
+                            contact.transferredToClosing
+                          }
                           aria-label={`Edit callback ${contact.reason || ''}`}
                         >
                           Edit
@@ -586,11 +661,25 @@ function CallbacksPage() {
                           type="button"
                           className="delete-callback-button"
                           onClick={() => handleDeleteCallback(contact)}
-                          disabled={deletingId !== null || saving}
+                          disabled={
+                            deletingId !== null ||
+                            saving ||
+                            contact.transferredToClosing
+                          }
                           aria-label={`Delete callback ${contact.reason || ''}`}
                         >
                           {deletingId === contact.id ? 'Deleting...' : 'Delete'}
                         </button>
+                        {canMoveToClosing && contact.id === latestCallback.id && (
+                          <button
+                            type="button"
+                            className="move-to-closing-button"
+                            onClick={() => setShowMoveDialog(true)}
+                            disabled={deletingId !== null || saving}
+                          >
+                            Move to Closing
+                          </button>
+                        )}
                       </div>
                     </div>
                   </article>
@@ -602,6 +691,14 @@ function CallbacksPage() {
           )}
         </main>
       </div>
+
+      {showMoveDialog && selectedCustomer && latestCallback && (
+        <MoveToClosingDialog
+          customerName={selectedCustomer.name}
+          onConfirm={handleMoveToClosing}
+          onClose={() => setShowMoveDialog(false)}
+        />
+      )}
     </div>
   )
 }

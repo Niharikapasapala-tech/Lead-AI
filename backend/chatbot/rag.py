@@ -15,7 +15,10 @@ Design goals:
 """
 
 import hashlib
+import json
 import logging
+import os
+import threading
 import uuid
 
 import numpy as np
@@ -32,6 +35,86 @@ COLLECTION = "leadpilot_leads"
 # fall back) without recreating the collection.
 RAG_DIM = 1024
 _NAMESPACES = uuid.NAMESPACE_URL
+
+# --- Embedding cache (persists vectors so repeated queries skip AI calls) ---
+_CACHE_PATH = None
+_cache_lock = threading.RLock()
+_cache: dict = {}
+_cache_dirty = False
+
+
+def _embedding_cache_path() -> str:
+    global _CACHE_PATH
+    if _CACHE_PATH is None:
+        base = getattr(settings, "BASE_DIR", None)
+        if base is None:
+            base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        default_path = os.path.join(base, "chatbot", "embedding_cache.json")
+        env_path = getattr(settings, "EMBEDDING_CACHE_PATH", None) or ""
+        _CACHE_PATH = env_path if env_path else default_path
+    return _CACHE_PATH
+
+
+def _cache_key(provider: str, text: str) -> str:
+    h = hashlib.sha256((provider + ":" + text).encode("utf-8")).hexdigest()
+    return h
+
+
+def _load_embedding_cache() -> None:
+    global _cache, _cache_dirty
+    path = _embedding_cache_path()
+    with _cache_lock:
+        if _cache:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                _cache = data
+                _cache_dirty = False
+                logger.info("Loaded embedding cache with %d entries", len(_cache))
+        except FileNotFoundError:
+            _cache = {}
+            _cache_dirty = False
+        except Exception as err:  # noqa: BLE001
+            logger.warning("Failed to load embedding cache: %s", err)
+            _cache = {}
+            _cache_dirty = False
+
+
+def _save_embedding_cache() -> None:
+    global _cache_dirty
+    with _cache_lock:
+        if not _cache_dirty:
+            return
+        path = _embedding_cache_path()
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(_cache, f)
+            _cache_dirty = False
+            logger.debug("Saved embedding cache with %d entries", len(_cache))
+        except Exception as err:  # noqa: BLE001
+            logger.warning("Failed to save embedding cache: %s", err)
+
+
+def _cached_vector(provider: str, text: str):
+    """Return cached vector for (provider, text) or None if not cached."""
+    with _cache_lock:
+        entry = _cache.get(_cache_key(provider, text))
+    if entry is None:
+        return None
+    try:
+        return [float(x) for x in entry]
+    except (TypeError, ValueError):
+        return None
+
+
+def _store_vector(provider: str, text: str, vector: list) -> None:
+    global _cache_dirty
+    with _cache_lock:
+        _cache[_cache_key(provider, text)] = [float(x) for x in vector]
+        _cache_dirty = True
 
 
 def _provider() -> str:
@@ -190,22 +273,75 @@ def embed_texts(texts: list) -> list:
     comma-separated chain, e.g. ``openrouter,huggingface,local``). Any provider
     error (429/402/network) falls through to the next; ``local`` (offline) is
     always the final fallback so RAG keeps working.
+
+    Results are cached per (provider, text) so repeated queries skip AI calls.
     """
+    _load_embedding_cache()
+
+    # Fast path: if every text is already cached for the first usable provider,
+    # return cached vectors without any provider call.
     for provider in _providers():
+        provider_usable = False
+        if provider == "openrouter":
+            provider_usable = bool(getattr(settings, "OPENROUTER_EMBEDDING_MODEL", None))
+        elif provider == "huggingface":
+            provider_usable = bool(getattr(settings, "HUGGINGFACE_ACCESS_TOKEN", None))
+        elif provider == "mistral":
+            provider_usable = bool(getattr(settings, "MISTRAL_API_KEY", None))
+        else:
+            # "local" and any unknown provider are always usable.
+            provider_usable = True
+        if not provider_usable:
+            continue
+
+        uncached = []
+        cached_idx = {}
+        for i, t in enumerate(texts):
+            v = _cached_vector(provider, t)
+            if v is None:
+                uncached.append((i, t))
+            else:
+                cached_idx[i] = v
+
+        if not uncached:
+            # All texts cached for this provider.
+            return [_fit(cached_idx[i]) for i in range(len(texts))]
+
+        # Call the provider only for uncached texts.
+        uncached_texts = [t for _, t in uncached]
         try:
-            if provider == "openrouter" and getattr(
-                settings, "OPENROUTER_EMBEDDING_MODEL", None
-            ):
-                return [_fit(v) for v in _openrouter_embed(texts)]
-            if provider == "huggingface" and getattr(
-                settings, "HUGGINGFACE_ACCESS_TOKEN", None
-            ):
-                return [_fit(v) for v in _huggingface_embed(texts)]
-            if provider == "mistral" and getattr(settings, "MISTRAL_API_KEY", None):
-                return [_fit(v) for v in _mistral_embed(texts)]
+            if provider == "openrouter":
+                raw = _openrouter_embed(uncached_texts)
+            elif provider == "huggingface":
+                raw = _huggingface_embed(uncached_texts)
+            elif provider == "mistral":
+                raw = _mistral_embed(uncached_texts)
+            else:
+                raw = [_local_embed(t) for t in uncached_texts]
+
+            results = [None] * len(texts)
+            for idx, vec in zip([i for i, _ in uncached], raw):
+                results[idx] = _fit(vec)
+                _store_vector(provider, texts[idx], vec)
+            for i, v in cached_idx.items():
+                results[i] = _fit(v)
+            _save_embedding_cache()
+            return results
         except Exception as err:  # noqa: BLE001
-            logger.warning("Embedding provider '%s' failed (%s); trying next", provider, err)
-    return [_local_embed(t) for t in texts]
+            logger.warning(
+                "Embedding provider '%s' failed (%s); trying next", provider, err
+            )
+
+    # All providers failed → local embedder (cached too).
+    results = []
+    for t in texts:
+        v = _cached_vector("local", t)
+        if v is None:
+            v = _local_embed(t)
+            _store_vector("local", t, v)
+        results.append(_fit(v))
+    _save_embedding_cache()
+    return results
 
 
 def embed_query(text: str) -> list:
@@ -373,3 +509,134 @@ def ensure_user_indexed(user_id: str) -> int:
     except Exception as err:  # noqa: BLE001
         logger.warning("RAG indexing failed for user %s: %s", user_id, err)
         return 0
+
+
+def retrieve_leads_tool(user_id: str, query: str, k: int = 4) -> list:
+    """Return structured lead matches for agentic retrieval.
+
+    Each result includes the Qdrant point id (for citation), similarity score,
+    and full payload. Returns an empty list on Qdrant/embedder failure so the
+    agent can decide whether to re-query or answer without evidence.
+    """
+    if not user_id or not query:
+        return []
+    try:
+        client = get_client()
+        _ensure_collection(client)
+        flt = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="user_id", match=models.MatchValue(value=user_id)
+                )
+            ]
+        )
+        result = client.query_points(
+            collection_name=COLLECTION,
+            query=embed_query(query),
+            limit=k,
+            query_filter=flt,
+        )
+        results = []
+        for point in result.points:
+            payload = point.payload or {}
+            results.append(
+                {
+                    "id": str(point.id),
+                    "score": getattr(point, "score", None),
+                    "payload": payload,
+                    "lead_code": payload.get("lead_code"),
+                    "name": payload.get("name"),
+                    "company": payload.get("company"),
+                    "city": payload.get("city"),
+                    "status": payload.get("status"),
+                    "category": payload.get("category"),
+                    "note": (payload.get("note") or "")[:200],
+                }
+            )
+        return results
+    except Exception as err:  # noqa: BLE001 - never break chat on RAG failure
+        logger.warning("Lead retrieval tool failed for user %s: %s", user_id, err)
+        return []
+
+
+def _token_overlap_score(query: str, text: str) -> int:
+    """Count shared tokens between query and text (offline rerank signal)."""
+    query_tokens = set((query or "").lower().split())
+    if not query_tokens:
+        return 0
+    text_tokens = set((text or "").lower().split())
+    return len(query_tokens & text_tokens)
+
+
+def rerank_tool(results: list, query: str, provider: str = None) -> list:
+    """Rerank retrieval results in place by relevance to ``query``.
+
+    Default provider is local token-overlap. When ``provider="llm"``, attempts
+    an LLM-scored rerank and falls back to local on any error. Returns the
+    reordered list (same objects, new order). Never raises.
+    """
+    if not results:
+        return results
+
+    provider = (
+        provider
+        or getattr(settings, "RAG_RERANK_PROVIDER", "local")
+        or "local"
+    )
+
+    if provider == "llm":
+        try:
+            return _llm_rerank_tool(results, query)
+        except Exception as err:  # noqa: BLE001 - fall back to local
+            logger.warning("LLM rerank failed, using local: %s", err)
+
+    for r in results:
+        payload = r.get("payload", {})
+        text_parts = []
+        for v in payload.values():
+            if isinstance(v, str):
+                text_parts.append(v)
+        text_parts.append(r.get("note", ""))
+        text = " ".join(text_parts)
+        r["_rerank_score"] = _token_overlap_score(query, text)
+
+    results.sort(key=lambda r: r.get("_rerank_score", 0), reverse=True)
+    return results
+
+
+def _llm_rerank_tool(results: list, query: str) -> list:
+    """Rerank using the LLM (provider option). Falls back to local order."""
+    llm = get_llm_with_fallbacks()
+    items = []
+    for r in results:
+        payload = r.get("payload", {})
+        text = (
+            f"{payload.get('lead_code','')} {payload.get('name','')} "
+            f"{payload.get('company','')} {payload.get('note','')}"
+        )
+        items.append({"id": r.get("id"), "text": text[:300]})
+
+    prompt = (
+        "Rerank the following items by relevance to the query. "
+        "Return only the item ids in best-first order, comma-separated.\n"
+        f"QUERY: {query}\n"
+        "ITEMS:\n"
+    )
+    for it in items:
+        prompt += f"- {it['id']}: {it['text']}\n"
+
+    response = llm.invoke([
+        SystemMessage(content="You only output comma-separated item ids."),
+        HumanMessage(content=prompt),
+    ])
+    content = response.content
+    if isinstance(content, list):
+        content = "".join(
+            b.get("text", "") if isinstance(b, dict) else str(b)
+            for b in content
+        )
+    ordered_ids = [x.strip() for x in str(content).split(",") if x.strip()]
+    id_map = {r.get("id"): r for r in results}
+    ordered = [id_map[i] for i in ordered_ids if i in id_map]
+    remaining = [r for r in results if r.get("id") not in ordered_ids]
+    return ordered + remaining

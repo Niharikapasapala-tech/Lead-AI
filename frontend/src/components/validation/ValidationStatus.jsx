@@ -30,5 +30,5 @@ function ValidationStatus({ status = "Pending", onChange }) {
     </section>
   );
 }
-
+ 
 export default ValidationStatus;

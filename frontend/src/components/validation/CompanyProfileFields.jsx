@@ -46,7 +46,7 @@ function CompanyProfileFields({ company = {}, onChange }) {
 
         <div className="company-profile-field">
           <label htmlFor="companySize">Company Size</label>
-          <select
+          <select 
             id="companySize"
             name="companySize"
             value={company.companySize || ""}
