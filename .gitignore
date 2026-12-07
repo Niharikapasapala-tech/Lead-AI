@@ -90,7 +90,7 @@ Thumbs.db
 
 # Postman
 .postman
-.github
+
 
 # Chatbot runtime cache & traces
 backend/.cache/
