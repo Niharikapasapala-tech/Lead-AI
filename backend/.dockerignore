@@ -1,6 +1,7 @@
 .venv/
 venv/
 __pycache__/
+*.pyc
 *.py[cod]
 *$py.class
 .env
@@ -9,6 +10,7 @@ __pycache__/
 db.sqlite3
 staticfiles/
 media/
+.cache/
 .git/
 .gitignore
 .pytest_cache/

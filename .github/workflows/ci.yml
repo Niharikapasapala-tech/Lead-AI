@@ -1,54 +1,54 @@
-name: CI Checks
- 
+﻿name: CI Checks
+
 on:
   pull_request:
     branches:
       - development
       - main
- 
+
   push:
     branches:
       - development
       - main
- 
+
   workflow_dispatch:
- 
+
 permissions:
   contents: read
- 
+
 jobs:
   backend:
     name: backend
     runs-on: ubuntu-latest
     timeout-minutes: 30
- 
+
     services:
       postgres:
         image: postgres:16
- 
+
         env:
           POSTGRES_DB: lead_pilot_ci
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci_test_password
- 
+
         ports:
           - 5432:5432
- 
+
         options: >-
           --health-cmd "pg_isready -U postgres -d lead_pilot_ci"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
- 
+
     defaults:
       run:
         working-directory: backend
- 
+
     env:
       DJANGO_DEBUG: "0"
       DJANGO_SECRET_KEY: "ci-dummy-secret-key-for-automated-checks-only-1234567890"
       DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
- 
+
       DATABASE_HOST: "127.0.0.1"
       DATABASE_PORT: "5432"
       DATABASE_NAME: "lead_pilot_ci"
@@ -56,25 +56,25 @@ jobs:
       DATABASE_PASSWORD: "ci_test_password"
       DATABASE_SSLMODE: "disable"
       PGSSLMODE: "disable"
- 
+
       PYTHONUNBUFFERED: "1"
- 
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
- 
+
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: backend/requirements.txt
- 
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
- 
+
       - name: Verify isolated CI database
         run: |
           python manage.py shell -c "
@@ -84,71 +84,159 @@ jobs:
           connection.ensure_connection()
           print('CI PostgreSQL connection successful')
           "
- 
+
       - name: Run Django system checks
         run: python manage.py check
- 
+
       - name: Check pending migrations
         run: python manage.py makemigrations --check --dry-run
- 
+
       - name: Apply database migrations
         run: python manage.py migrate --noinput
- 
+
       - name: Run backend tests
         run: python manage.py test --noinput --keepdb
- 
+
       - name: Verify backend health API
         run: |
           python manage.py runserver 127.0.0.1:8000 --noreload > /tmp/django.log 2>&1 &
- 
+
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
- 
+
           for attempt in {1..30}; do
             if curl --fail --silent http://127.0.0.1:8000/api/v1/health/; then
               echo ""
               echo "Backend health check successful"
               exit 0
             fi
- 
+
             sleep 2
           done
- 
+
           cat /tmp/django.log
           exit 1
- 
+
+  backend-docker:
+    name: backend-docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: lead_pilot_docker_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d lead_pilot_docker_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          load: true
+          tags: leadpilot-backend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify .dockerignore exclusions and staticfiles
+        run: |
+          docker run --rm leadpilot-backend:ci sh -c '
+            test ! -f .env &&
+            test ! -f db.sqlite3 &&
+            test ! -d .venv &&
+            test ! -d .cache &&
+            test -d staticfiles &&
+            echo "Image filesystem check passed"
+          '
+
+      - name: Smoke-test backend container against PostgreSQL
+        run: |
+          docker run -d --name leadpilot-backend-smoke \
+            --network host \
+            -e DJANGO_DEBUG=0 \
+            -e DJANGO_SECRET_KEY="ci-dummy-secret-key-for-automated-checks-only-1234567890" \
+            -e DJANGO_ALLOWED_HOSTS="localhost,127.0.0.1" \
+            -e DATABASE_HOST=127.0.0.1 \
+            -e DATABASE_PORT=5432 \
+            -e DATABASE_NAME=lead_pilot_docker_ci \
+            -e DATABASE_USER=postgres \
+            -e DATABASE_PASSWORD=ci_test_password \
+            -e DATABASE_SSLMODE=disable \
+            leadpilot-backend:ci \
+            sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --threads 4 --worker-class gthread --timeout 120"
+
+          trap 'docker rm -f leadpilot-backend-smoke >/dev/null 2>&1 || true' EXIT
+
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:8000/api/v1/health/; then
+              echo ""
+              echo "Backend Docker container health check successful"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          docker logs leadpilot-backend-smoke
+          exit 1
+
   frontend:
     name: frontend
     runs-on: ubuntu-latest
     timeout-minutes: 15
- 
+
     defaults:
       run:
         working-directory: frontend
- 
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
- 
+
       - name: Set up Node 20
         uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
- 
+
       - name: Install dependencies
         run: npm ci
- 
+
       - name: Lint frontend
         run: npm run lint
- 
+
       - name: Build frontend
         env:
           VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: npm run build
- 
+
+      - name: Verify Cloudflare config (single wrangler.jsonc, deployable)
+        run: |
+          extra=$(ls wrangler.json wrangler.toml 2>/dev/null || true)
+          if [ -n "$extra" ]; then
+            echo "::error::Found $extra. frontend/wrangler.jsonc is the only allowed Wrangler config - delete $extra and merge development."
+            exit 1
+          fi
+          test -f wrangler.jsonc || { echo "::error::frontend/wrangler.jsonc missing - merge development into this branch."; exit 1; }
+          npx --yes wrangler deploy --dry-run
+
       - name: Upload frontend build
         uses: actions/upload-artifact@v4
         with:

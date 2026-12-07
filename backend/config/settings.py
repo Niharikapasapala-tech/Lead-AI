@@ -98,6 +98,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'config.middleware.RetryOnTransientConnectionErrorMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
