@@ -12,3 +12,140 @@
 .leads-page .leads-metrics .lm-body{align-items:flex-start;text-align:left}
 .leads-page .leads-metrics .lm-body span{margin:0}
 .leads-page .leads-metrics .lm-body strong{margin:0}
+/* =========================================
+   Leads Pagination
+   ========================================= */
+
+.leads-page .leads-pagination {
+  background: #f8fafc;
+  border-top: 1px solid #e5eaf2;
+  color: #475569;
+  font-size: 13px;
+}
+
+/* Rows Per Page Container */
+
+.leads-page .leads-pagination > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.leads-page .leads-pagination label {
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Rows Per Page Dropdown */
+
+.leads-page .leads-pagination #lead-page-size {
+  width: 78px;
+  min-width: 78px;
+  height: 36px;
+  padding: 6px 10px;
+  box-sizing: border-box;
+  border: 1px solid #d8e0eb;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: #334155;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.leads-page .leads-pagination #lead-page-size:hover {
+  border-color: #94a3b8;
+}
+
+.leads-page .leads-pagination #lead-page-size:focus {
+  outline: none;
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgb(59 130 246 / 12%);
+}
+
+/* Page Number */
+
+.leads-page .leads-pagination > div:last-child > span {
+  min-width: 90px;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Previous and Next Buttons */
+
+.leads-page .leads-pagination .btn {
+  min-width: 82px;
+  height: 36px;
+  padding: 7px 14px;
+  box-sizing: border-box;
+  border: 1px solid #d8e0eb;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #334155;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.leads-page .leads-pagination .btn:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #2563eb;
+}
+
+/* Disabled Pagination Buttons */
+
+.leads-page .leads-pagination .btn:disabled {
+  background: #f1f5f9;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* Keyboard Accessibility */
+
+.leads-page .leads-pagination .btn:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+/* Responsive Pagination */
+
+@media (max-width: 600px) {
+  .leads-page .leads-pagination > div:first-child {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .leads-page .leads-pagination > div:last-child {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .leads-page .leads-pagination .btn {
+    min-width: 70px;
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+
+  .leads-page .leads-pagination > div:last-child > span {
+    min-width: 0;
+    font-size: 12px;
+  }
+}

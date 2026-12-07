@@ -1,16 +1,18 @@
-
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-
+import { toApiError } from '../api/apiErrors'
 import LeadDetails from '../components/leads/LeadDetails.jsx'
 import LeadForm from '../components/leads/LeadForm.jsx'
 import LeadTable from '../components/leads/LeadTable.jsx'
+import ImportLeadsDialog from '../components/leads/ImportLeadsDialog.jsx'
 
 import {
   listLeads,
   createLead,
   updateLead,
   deleteLead,
+  importLeadsCsv,
+  exportLeadsCsv,
 } from '../api/leadsService.js'
 
 import Toast from '../components/Toast.jsx'
@@ -22,6 +24,81 @@ const DEFAULT_PAGE = 1
 const DEFAULT_PAGE_SIZE = 10
 const DEFAULT_ORDERING = '-created_at'
 
+// CSV backend is merged and available.
+const CSV_API_AVAILABLE = true
+
+const LEAD_STATUSES = [
+  'All',
+  'New',
+  'Contacted',
+  'Qualified',
+  'Won',
+  'Lost',
+]
+
+const LEAD_CATEGORIES = [
+  'Hot',
+  'Warm',
+  'Cold',
+]
+
+function downloadCsv(blob) {
+  const now = new Date()
+
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+
+  link.href = url
+  link.download = `leads-${year}-${month}-${day}.csv`
+
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+
+  setTimeout(() => {
+    URL.revokeObjectURL(url)
+  }, 1000)
+}
+
+async function getExportErrorMessage(error) {
+  const fallback =
+    error?.message || 'Unable to export leads. Please try again.'
+
+  if (!error?.response) {
+    return error?.request
+      ? toApiError(error).message
+      : fallback
+  }
+
+  let data = error.response.data
+
+  if (data instanceof Blob) {
+    try {
+      data = JSON.parse(await data.text())
+    } catch {
+      return fallback
+    }
+  }
+
+  const normalizedError = toApiError({
+    response: {
+      ...error.response,
+      data,
+    },
+  })
+
+  if (normalizedError.message === 'Something went wrong') {
+    return typeof data?.message === 'string'
+      ? data.message
+      : fallback
+  }
+
+  return normalizedError.message
+}
 function MetricIcon({ children }) {
   return (
     <svg
@@ -44,14 +121,41 @@ export default function LeadsPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  // Read filter values from URL
+  // Read filter values from URL.
   const urlSearch = searchParams.get('search') || ''
-  const status = searchParams.get('status') || 'All'
-  const category = searchParams.get('category') || ''
-  const ordering = searchParams.get('ordering') || DEFAULT_ORDERING
 
-  const requestedPage = Number(searchParams.get('page')) || DEFAULT_PAGE
-  const pageSizeValue = Number(searchParams.get('page_size'))
+  const requestedStatus =
+    searchParams.get('status') || 'All'
+
+  const requestedCategory =
+    searchParams.get('category') || ''
+
+  // Support older links containing category values
+  // in the status parameter.
+  const status =
+    requestedStatus === 'Converted'
+      ? 'Won'
+      : LEAD_STATUSES.includes(requestedStatus)
+        ? requestedStatus
+        : 'All'
+
+  const category =
+    LEAD_CATEGORIES.includes(requestedCategory)
+      ? requestedCategory
+      : LEAD_CATEGORIES.includes(requestedStatus)
+        ? requestedStatus
+        : ''
+
+  const ordering =
+    searchParams.get('ordering') || DEFAULT_ORDERING
+
+  const requestedPage =
+    Number(searchParams.get('page')) || DEFAULT_PAGE
+
+  const pageSizeValue = Number(
+    searchParams.get('page_size')
+  )
+
   const pageSize =
     Number.isInteger(pageSizeValue) && pageSizeValue > 0
       ? pageSizeValue
@@ -65,20 +169,38 @@ export default function LeadsPage() {
   const [leads, setLeads] = useState([])
   const [loading, setLoading] = useState(true)
 
-  // Search input is separate to support debounce
+  // Search input is separate to support debounce.
   const [searchInput, setSearchInput] = useState(urlSearch)
 
   const [formOpen, setFormOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [exporting, setExporting] = useState(false)
+
+  const exportLock = useRef(false)
+
   const [editing, setEditing] = useState(null)
   const [viewing, setViewing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [toastMessage, setToastMessage] = useState('')
 
-  // Update URL parameters without removing existing filters
+  // Update URL parameters without removing existing filters.
   const updateFilters = (updates, options = {}) => {
     setSearchParams(
       (previousParams) => {
         const params = new URLSearchParams(previousParams)
+
+        // Normalize legacy status and category values.
+        if (LEAD_CATEGORIES.includes(params.get('status'))) {
+          if (!params.get('category')) {
+            params.set('category', params.get('status'))
+          }
+
+          params.delete('status')
+        }
+
+        if (params.get('status') === 'Converted') {
+          params.set('status', 'Won')
+        }
 
         Object.entries(updates).forEach(([key, value]) => {
           const isDefault =
@@ -86,10 +208,12 @@ export default function LeadsPage() {
             value === null ||
             value === undefined ||
             (key === 'status' && value === 'All') ||
-            (key === 'page' && Number(value) === DEFAULT_PAGE) ||
+            (key === 'page' &&
+              Number(value) === DEFAULT_PAGE) ||
             (key === 'page_size' &&
               Number(value) === DEFAULT_PAGE_SIZE) ||
-            (key === 'ordering' && value === DEFAULT_ORDERING)
+            (key === 'ordering' &&
+              value === DEFAULT_ORDERING)
 
           if (isDefault) {
             params.delete(key)
@@ -104,7 +228,7 @@ export default function LeadsPage() {
     )
   }
 
-  // Load leads from API
+  // Load leads from API.
   const loadLeads = async () => {
     try {
       setLoading(true)
@@ -116,7 +240,9 @@ export default function LeadsPage() {
 
       setLeads(result.items || [])
     } catch (error) {
-      setToastMessage(error.message || 'Unable to load leads')
+      setToastMessage(
+        error.message || 'Unable to load leads'
+      )
     } finally {
       setLoading(false)
     }
@@ -126,13 +252,13 @@ export default function LeadsPage() {
     loadLeads()
   }, [])
 
-  // Restore search input when URL changes
-  // This also supports browser Back and Forward
+  // Restore search input when URL changes.
+  // Supports browser Back and Forward.
   useEffect(() => {
     setSearchInput(urlSearch)
   }, [urlSearch])
 
-  // Debounced search
+  // Debounced search.
   useEffect(() => {
     if (searchInput === urlSearch) return
 
@@ -149,7 +275,7 @@ export default function LeadsPage() {
     return () => clearTimeout(timer)
   }, [searchInput, urlSearch])
 
-  // Automatically hide notification after 3 seconds
+  // Automatically hide notification after 3 seconds.
   useEffect(() => {
     if (!toastMessage) return
 
@@ -160,18 +286,7 @@ export default function LeadsPage() {
     return () => clearTimeout(timer)
   }, [toastMessage])
 
-  // Available categories from existing lead records
-  const categories = useMemo(() => {
-    return [
-      ...new Set(
-        leads
-          .map((lead) => lead.category)
-          .filter(Boolean)
-      ),
-    ].sort()
-  }, [leads])
-
-  // Search, status, category and ordering
+  // Search, status, category and ordering.
   const filteredLeads = useMemo(() => {
     const query = urlSearch.trim().toLowerCase()
 
@@ -202,9 +317,10 @@ export default function LeadsPage() {
       )
     })
 
-    // Sort leads
+    // Sort leads.
     const sorted = [...result].sort((a, b) => {
       const descending = ordering.startsWith('-')
+
       const field = descending
         ? ordering.slice(1)
         : ordering
@@ -212,12 +328,23 @@ export default function LeadsPage() {
       let valueA
       let valueB
 
-      if (field === 'created_at' || field === 'createdAt') {
-        valueA = new Date(a.createdAt || a.created_at || 0).getTime()
-        valueB = new Date(b.createdAt || b.created_at || 0).getTime()
+      if (
+        field === 'created_at' ||
+        field === 'createdAt'
+      ) {
+        valueA = new Date(
+          a.createdAt || a.created_at || 0
+        ).getTime()
+
+        valueB = new Date(
+          b.createdAt || b.created_at || 0
+        ).getTime()
       } else if (field === 'name') {
         valueA = String(a.name || '').toLowerCase()
         valueB = String(b.name || '').toLowerCase()
+      } else if (field === 'score') {
+        valueA = Number(a.score || 0)
+        valueB = Number(b.score || 0)
       } else {
         return 0
       }
@@ -233,7 +360,7 @@ export default function LeadsPage() {
     return sorted
   }, [leads, urlSearch, status, category, ordering])
 
-  // Pagination
+  // Pagination.
   const totalPages = Math.max(
     1,
     Math.ceil(filteredLeads.length / pageSize)
@@ -250,16 +377,20 @@ export default function LeadsPage() {
     )
   }, [filteredLeads, currentPage, pageSize])
 
-  // Correct URL if current page becomes invalid
+  // Correct URL if current page becomes invalid.
+  // Wait until the leads have finished loading.
   useEffect(() => {
-    if (page > totalPages) {
-      updateFilters({
-        page: totalPages,
-      }, { replace: true })
+    if (!loading && page > totalPages) {
+      updateFilters(
+        {
+          page: totalPages,
+        },
+        { replace: true }
+      )
     }
-  }, [page, totalPages])
+  }, [page, totalPages, loading])
 
-  // Add or update a lead
+  // Add or update a lead.
   const saveLead = async (values) => {
     try {
       if (editing) {
@@ -280,30 +411,36 @@ export default function LeadsPage() {
       setFormOpen(false)
       setEditing(null)
     } catch (error) {
-      setToastMessage(error.message || 'Unable to save lead')
+      setToastMessage(
+        error.message || 'Unable to save lead'
+      )
     }
   }
 
-  // Open edit form
+  // Open edit form.
   const openEdit = (lead) => {
     setViewing(null)
     setEditing(lead)
     setFormOpen(true)
   }
 
-  // Start validation for selected lead
+  // Start validation for selected lead.
   const handleStartValidation = (lead) => {
     if (!lead?.id) {
-      setToastMessage('Unable to start validation: Lead ID is missing.')
+      setToastMessage(
+        'Unable to start validation: Lead ID is missing.'
+      )
       return
     }
 
     setViewing(null)
 
-    navigate(`/app/validation/${encodeURIComponent(lead.id)}`)
+    navigate(
+      `/app/validation/${encodeURIComponent(lead.id)}`
+    )
   }
 
-  // Delete a lead
+  // Delete a lead.
   const confirmDelete = async () => {
     if (!deleting) return
 
@@ -317,11 +454,13 @@ export default function LeadsPage() {
 
       await loadLeads()
     } catch (error) {
-      setToastMessage(error.message || 'Unable to delete lead')
+      setToastMessage(
+        error.message || 'Unable to delete lead'
+      )
     }
   }
 
-  // Complete follow-up
+  // Complete follow-up.
   const completeFollowUp = async (lead) => {
     try {
       await updateLead(lead.id, {
@@ -330,11 +469,13 @@ export default function LeadsPage() {
 
       await loadLeads()
     } catch (error) {
-      setToastMessage(error.message || 'Unable to update follow-up')
+      setToastMessage(
+        error.message || 'Unable to update follow-up'
+      )
     }
   }
 
-  // Request browser notifications
+  // Request browser notifications.
   const requestNotifications = async () => {
     if (
       'Notification' in window &&
@@ -344,19 +485,92 @@ export default function LeadsPage() {
     }
   }
 
-  // Clear all filters
+  // Import CSV using the authenticated API service.
+  const handleImportCsv = async (file) => {
+    if (!CSV_API_AVAILABLE) {
+      throw new Error(
+        'CSV import API integration is pending.'
+      )
+    }
+
+    const result = await importLeadsCsv(file)
+
+    // Refresh the leads list if new leads were created.
+    // The service also emits the leads:changed event.
+    if (result.created > 0) {
+      await loadLeads()
+    }
+
+    return result
+  }
+
+  // Export all leads matching the selected filters.
+  const handleExportCsv = async () => {
+    // Prevent duplicate requests, empty exports,
+    // and exports while search or loading is in progress.
+    if (
+      !CSV_API_AVAILABLE ||
+      exportLock.current ||
+      loading ||
+      filteredLeads.length === 0 ||
+      searchInput.trim() !== urlSearch
+    ) {
+      return
+    }
+
+    exportLock.current = true
+    setExporting(true)
+
+    try {
+      const blob = await exportLeadsCsv({
+        search: urlSearch,
+        status,
+        category,
+        ordering,
+      })
+
+      if (!(blob instanceof Blob)) {
+        throw new Error(
+          'Invalid CSV export response.'
+        )
+      }
+
+      if (
+        !blob.type.toLowerCase().startsWith('text/csv')
+      ) {
+        throw new Error(
+          'The server did not return a CSV file.'
+        )
+      }
+
+      downloadCsv(blob)
+
+      setToastMessage(
+        'CSV exported successfully!'
+      )
+    } catch (error) {
+      const message = await getExportErrorMessage(error)
+
+      setToastMessage(message)
+    } finally {
+      exportLock.current = false
+      setExporting(false)
+    }
+  }
+
+  // Clear all filters.
   const clearFilters = () => {
     setSearchInput('')
     setSearchParams({})
   }
 
-  // Metrics
+  // Metrics use backend category values.
   const hot = leads.filter(
-    (lead) => lead.status === 'Hot'
+    (lead) => lead.category === 'Hot'
   ).length
 
   const warm = leads.filter(
-    (lead) => lead.status === 'Warm'
+    (lead) => lead.category === 'Warm'
   ).length
 
   const due = leads.filter(
@@ -377,12 +591,15 @@ export default function LeadsPage() {
     <div className="leads-page">
       <header className="leads-page-heading">
         <div>
-          <span className="leads-kicker">LEAD WORKSPACE</span>
+          <span className="leads-kicker">
+            LEAD WORKSPACE
+          </span>
 
           <h1>Leads</h1>
 
           <p>
-            Manage prospects, track their status and stay on top of follow-ups.
+            Manage prospects, track their status and stay
+            on top of follow-ups.
           </p>
         </div>
 
@@ -393,6 +610,41 @@ export default function LeadsPage() {
             onClick={requestNotifications}
           >
             Enable reminders
+          </button>
+
+          <button
+            className="btn btn-ghost"
+            type="button"
+            onClick={() => setImportOpen(true)}
+          >
+            Import CSV
+          </button>
+
+          <button
+            className="btn btn-ghost"
+            type="button"
+            onClick={handleExportCsv}
+            disabled={
+              !CSV_API_AVAILABLE ||
+              exporting ||
+              loading ||
+              filteredLeads.length === 0 ||
+              searchInput.trim() !== urlSearch
+            }
+            aria-busy={exporting}
+            title={
+              !CSV_API_AVAILABLE
+                ? 'CSV export API integration is pending'
+                : loading
+                  ? 'Loading leads...'
+                  : exporting
+                    ? 'Exporting leads...'
+                    : filteredLeads.length === 0
+                      ? 'No leads available to export'
+                      : 'Export leads matching the selected filters'
+            }
+          >
+            {exporting ? 'Exporting...' : 'Export CSV'}
           </button>
 
           <button
@@ -408,7 +660,10 @@ export default function LeadsPage() {
         </div>
       </header>
 
-      <section className="leads-metrics" aria-label="Lead summary">
+      <section
+        className="leads-metrics"
+        aria-label="Lead summary"
+      >
         <article>
           <div className="lm-icon lm-blue">
             <MetricIcon>
@@ -428,7 +683,7 @@ export default function LeadsPage() {
         <article>
           <div className="lm-icon lm-red">
             <MetricIcon>
-              <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+              <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-1.22-.5-2.55 2-4 2.5 2.5 4.5 5 4.5 8 1.5-1 2.5-3 2.5-5a9 9 0 1 1-18 0c0-2.5 1.5-5 3.5-6.5-.5 3 0 5 2 5z" />
             </MetricIcon>
           </div>
 
@@ -473,8 +728,8 @@ export default function LeadsPage() {
             <h2>All leads</h2>
 
             <p>
-              Showing {startRecord}-{endRecord} of {filteredLeads.length}
-              {' '}matching records
+              Showing {startRecord}-{endRecord} of{' '}
+              {filteredLeads.length} matching records
             </p>
           </div>
 
@@ -482,7 +737,9 @@ export default function LeadsPage() {
             {/* Search */}
             <input
               value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
+              onChange={(event) =>
+                setSearchInput(event.target.value)
+              }
               placeholder="Search name, email, phone or company..."
               aria-label="Search leads"
             />
@@ -498,7 +755,7 @@ export default function LeadsPage() {
               }
               aria-label="Filter by lead status"
             >
-              {['All', 'Hot', 'Warm', 'Cold', 'Converted'].map((item) => (
+              {LEAD_STATUSES.map((item) => (
                 <option key={item} value={item}>
                   {item}
                 </option>
@@ -518,7 +775,7 @@ export default function LeadsPage() {
             >
               <option value="">All categories</option>
 
-              {categories.map((item) => (
+              {LEAD_CATEGORIES.map((item) => (
                 <option key={item} value={item}>
                   {item}
                 </option>
@@ -536,10 +793,29 @@ export default function LeadsPage() {
               }
               aria-label="Sort leads"
             >
-              <option value="-created_at">Newest first</option>
-              <option value="created_at">Oldest first</option>
-              <option value="name">Name A-Z</option>
-              <option value="-name">Name Z-A</option>
+              <option value="-created_at">
+                Newest first
+              </option>
+
+              <option value="created_at">
+                Oldest first
+              </option>
+
+              <option value="name">
+                Name A-Z
+              </option>
+
+              <option value="-name">
+                Name Z-A
+              </option>
+
+              <option value="-score">
+                Highest score
+              </option>
+
+              <option value="score">
+                Lowest score
+              </option>
             </select>
 
             {/* Clear filters */}
@@ -588,7 +864,9 @@ export default function LeadsPage() {
                   value={pageSize}
                   onChange={(event) =>
                     updateFilters({
-                      page_size: Number(event.target.value),
+                      page_size: Number(
+                        event.target.value
+                      ),
                       page: DEFAULT_PAGE,
                     })
                   }
@@ -644,14 +922,17 @@ export default function LeadsPage() {
       </section>
 
       <section className="leads-reminder-info">
-        <span className="leads-reminder-icon">◷</span>
+        <span className="leads-reminder-icon">
+          ◷
+        </span>
 
         <div>
           <strong>Follow-up scheduler</strong>
 
           <p>
-            Checks for due follow-ups every minute while this app is open.
-            Browser notifications require your permission.
+            Checks for due follow-ups every minute while
+            this app is open. Browser notifications
+            require your permission.
           </p>
         </div>
 
@@ -660,6 +941,16 @@ export default function LeadsPage() {
         </span>
       </section>
 
+      {/* CSV Import Dialog */}
+      {importOpen && (
+        <ImportLeadsDialog
+          onImport={handleImportCsv}
+          apiAvailable={CSV_API_AVAILABLE}
+          onCancel={() => setImportOpen(false)}
+        />
+      )}
+
+      {/* Add or Edit Lead Dialog */}
       {formOpen && (
         <LeadForm
           lead={editing}
@@ -671,17 +962,20 @@ export default function LeadsPage() {
         />
       )}
 
+      {/* Lead Details */}
       <LeadDetails
         lead={viewing}
         onClose={() => setViewing(null)}
         onEdit={openEdit}
       />
 
+      {/* Delete Confirmation */}
       {deleting && (
         <div
           className="lead-dialog-backdrop"
           onMouseDown={(event) =>
-            event.target === event.currentTarget && setDeleting(null)
+            event.target === event.currentTarget &&
+            setDeleting(null)
           }
         >
           <section
@@ -690,13 +984,17 @@ export default function LeadsPage() {
             aria-modal="true"
             aria-labelledby="delete-lead-title"
           >
-            <span className="lead-delete-mark">!</span>
+            <span className="lead-delete-mark">
+              !
+            </span>
 
-            <h2 id="delete-lead-title">Delete this lead?</h2>
+            <h2 id="delete-lead-title">
+              Delete this lead?
+            </h2>
 
             <p>
-              <strong>{deleting.name}</strong> will be removed from this
-              browser's local lead list.
+              <strong>{deleting.name}</strong> will be
+              removed from this browser's local lead list.
             </p>
 
             <footer className="lead-dialog-actions">
