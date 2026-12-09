@@ -29,6 +29,7 @@ if ROOT_ENV_FILE.exists():
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG =True
 
+<<<<<<< HEAD
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
@@ -73,6 +74,12 @@ CORS_ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 CORS_ALLOW_CREDENTIALS = True
+
+ALLOWED_HOSTS = [
+    "16.113.183.206",
+    "localhost",
+    "127.0.0.1",
+]
 
 # Application definition
 
