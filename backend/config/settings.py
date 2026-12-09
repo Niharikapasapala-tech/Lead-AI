@@ -29,7 +29,7 @@ if ROOT_ENV_FILE.exists():
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG =True
 
-<<<<<<< HEAD
+ 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
@@ -73,10 +73,13 @@ CORS_ALLOWED_ORIGINS = [
     for origin in (os.getenv("CORS_ALLOWED_ORIGINS") or _default_cors_origins).split(",")
     if origin.strip()
 ]
+
+CORS_ALLOWED_ORIGINS.append("https://lead-pilot.lead-7ba.workers.dev")
 CORS_ALLOW_CREDENTIALS = True
 
 ALLOWED_HOSTS = [
     "16.113.183.206",
+    ".trycloudflare.com",
     "localhost",
     "127.0.0.1",
 ]
