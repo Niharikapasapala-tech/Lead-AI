@@ -438,6 +438,18 @@ class LeadViewSet(viewsets.ModelViewSet):
             "by_source": by_source,
         })
 
+    @action(detail=False, methods=["get"], url_path="pipeline")
+    def pipeline(self, request):
+        qs = self.get_queryset()
+        counts = dict(
+            qs.values("status").annotate(n=Count("id")).values_list("status", "n")
+        )
+        stages = [
+            {"status": value, "label": label, "count": counts.get(value, 0)}
+            for value, label in Lead.Status.choices
+        ]
+        return Response({"stages": stages, "total": sum(counts.values())})
+
     @action(detail=True, methods=["get"])
     def activity(self, request, id=None):
 
